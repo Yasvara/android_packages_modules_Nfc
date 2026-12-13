@@ -26,6 +26,7 @@ cc_test {
         "packages/modules/Nfc/libnfc-nci/src/nfa/sys",
         "packages/modules/Nfc/libnfc-nci/src/nfc/nfc",
         "packages/modules/Nfc/libnfc-nci/src/nfa/rw",
+        "packages/modules/Nfc/libnfc-nci/src/nfc_vendor_extn/include",
     ],
     cflags: [
         "-Wall",
@@ -70,6 +71,7 @@ cc_test {
         "libutils",
         "libbinder_ndk",
         "libstatssocket",
+        "libstatspull",
         "server_configurable_flags",
         "libaconfig_storage_read_api_cc",
         "libpower",

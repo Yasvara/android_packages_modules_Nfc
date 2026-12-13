@@ -3,6 +3,7 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="app_name" msgid="6065635506543927196">"NFC 服务"</string>
     <string name="nfcUserLabel" msgid="8399413714687124782">"NFC"</string>
+    <string name="nfcWeblinkUserLabel" msgid="365306014461740589">"NFC 链接"</string>
     <string name="accessibility_nfc_enabled" msgid="830589378553181410">"NFC已开启。"</string>
     <string name="tap_to_beam" msgid="2022424274840394451">"点按即可传输"</string>
     <string name="beam_progress" msgid="1929294166633309327">"正在接收传输内容..."</string>
@@ -33,7 +34,7 @@
     <string name="appchooser_description" msgid="4568068957993132082">"选择要扫描的应用"</string>
     <string name="transaction_failure" msgid="6933419514549792555">"无法使用“<xliff:g id="APP">%1$s</xliff:g>”完成本次交易。"</string>
     <string name="could_not_use_app" msgid="2945389413330489607">"无法使用“<xliff:g id="APP">%1$s</xliff:g>”。"</string>
-    <string name="pay_with" msgid="5104112137995621262">"付款方式："</string>
+    <string name="pay_with" msgid="5104112137995621262">"支付方式"</string>
     <string name="complete_with" msgid="6624789011610610450">"使用以下应用完成操作："</string>
     <string name="default_pay_app_removed" msgid="4678760785647557185">"用于感应式付款的首选服务已遭删除，您要选择使用其他服务吗？"</string>
     <string name="ask_nfc_tap" msgid="7921925213499063051">"请点按其他设备来完成操作"</string>
@@ -45,6 +46,7 @@
     <string name="beam_requires_nfc_enabled" msgid="1943159298389147033">"需要开启NFC才能使用Android Beam。要开启吗？"</string>
     <string name="android_beam" msgid="5505991354821548221">"Android Beam"</string>
     <string name="beam_requires_external_storage_permission" msgid="1414485338750858306">"应用不具备外部存储权限。需要此权限才能传输此文件"</string>
+    <string name="title_confirm_nfc_url_open" msgid="8458992025569999326">"要打开通过 NFC 找到的链接吗？"</string>
     <string name="title_confirm_url_open" msgid="5517813934880640232">"要打开链接吗？"</string>
     <string name="summary_confirm_url_open" msgid="7945693255033907131">"您的手机已通过 NFC 收到一个链接："</string>
     <string name="summary_confirm_url_open_tablet" msgid="7988255063558403447">"您的平板电脑通过 NFC 收到了一个链接："</string>

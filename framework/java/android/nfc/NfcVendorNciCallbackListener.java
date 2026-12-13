@@ -15,6 +15,7 @@
  */
 package android.nfc;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.nfc.NfcAdapter.NfcVendorNciCallback;
 import android.os.Binder;
@@ -26,9 +27,10 @@ import android.util.Log;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.concurrent.Executor;
 
-/** @hide */
+@Hide
 public final class NfcVendorNciCallbackListener extends INfcVendorNciCallback.Stub {
     private static final String TAG = "Nfc.NfcVendorNciCallbacks";
     private boolean mIsRegistered = false;
@@ -93,18 +95,23 @@ public final class NfcVendorNciCallbackListener extends INfcVendorNciCallback.St
             if (!mCallbackMap.containsKey(callback) || !mIsRegistered) {
                 return;
             }
-            if (mCallbackMap.size() == 1) {
+            mCallbackMap.remove(callback);
+            if (mCallbackMap.isEmpty()) {
+                mIsRegistered = false;
+                final IBinder.DeathRecipient deathRecipient = mDeathRecipient;
+                mDeathRecipient = null;
                 final NfcVendorNciCallbackListener listener = this;
                 NfcAdapter.callService(() -> {
                     NfcAdapter.getService().unregisterVendorExtensionCallback(listener);
-                    if (mDeathRecipient != null) {
-                        NfcAdapter.getService().asBinder().unlinkToDeath(mDeathRecipient, 0);
-                        mDeathRecipient = null;
+                    if (deathRecipient != null) {
+                        try {
+                            NfcAdapter.getService().asBinder().unlinkToDeath(deathRecipient, 0);
+                        } catch (NoSuchElementException e) {
+                            Log.e(TAG, "Failed to unlink death recipient", e);
+                        }
                     }
-                    mIsRegistered = false;
                 });
             }
-            mCallbackMap.remove(callback);
         }
     }
 
@@ -116,7 +123,11 @@ public final class NfcVendorNciCallbackListener extends INfcVendorNciCallback.St
             try {
                 for (NfcVendorNciCallback callback : mCallbackMap.keySet()) {
                     Executor executor = mCallbackMap.get(callback);
-                    executor.execute(() -> callback.onVendorNciResponse(gid, oid, payload));
+                    try {
+                        executor.execute(() -> callback.onVendorNciResponse(gid, oid, payload));
+                    } catch (Exception e) {
+                        Log.w(TAG, "Exception during onVendorResponseReceived", e);
+                    }
                 }
             } catch (RuntimeException ex) {
                 throw ex;
@@ -134,7 +145,11 @@ public final class NfcVendorNciCallbackListener extends INfcVendorNciCallback.St
             try {
                 for (NfcVendorNciCallback callback : mCallbackMap.keySet()) {
                     Executor executor = mCallbackMap.get(callback);
-                    executor.execute(() -> callback.onVendorNciNotification(gid, oid, payload));
+                    try {
+                        executor.execute(() -> callback.onVendorNciNotification(gid, oid, payload));
+                    } catch (Exception e) {
+                        Log.w(TAG, "Exception during onVendorNotificationReceived", e);
+                    }
                 }
             } catch (RuntimeException ex) {
                 throw ex;

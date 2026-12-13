@@ -650,11 +650,16 @@ int nfa_ee_find_max_aid_cfg_len(void) {
   int max_lmrt_size = NFC_GetLmrtSize();
   int reserved =
       (NFA_EE_MAX_PROTO_TECH_EXT_ROUTE_LEN + NFA_EE_MAX_SYSTEM_CODE_CFG_LEN);
+  int max_aid_cfg_len = 0;
   if (max_lmrt_size > reserved) {
-    return (max_lmrt_size - reserved);
-  } else {
-    return 0;
+    max_aid_cfg_len = (max_lmrt_size - reserved);
   }
+  if (max_aid_cfg_len > NFA_EE_MAX_AID_CFG_LEN) {
+    LOG(ERROR) << StringPrintf("%s: max_aid_cfg_len > NFA_EE_MAX_AID_CFG_LEN",
+                                 __func__);
+    max_aid_cfg_len = NFA_EE_MAX_AID_CFG_LEN;
+  }
+  return max_aid_cfg_len;
 }
 
 /*******************************************************************************
@@ -934,7 +939,7 @@ void nfa_ee_api_deregister(tNFA_EE_MSG* p_data) {
   int index = p_data->deregister.index;
   tNFA_EE_CBACK_DATA evt_data = {0};
 
-  LOG(VERBOSE) << StringPrintf("%s", __func__);
+  LOG(VERBOSE) << __func__;
 
   p_cback = nfa_ee_cb.p_ee_cback[index];
   nfa_ee_cb.p_ee_cback[index] = nullptr;
@@ -1769,7 +1774,7 @@ void nfa_ee_api_disconnect(tNFA_EE_MSG* p_data) {
 **
 *******************************************************************************/
 void nfa_ee_api_clear_routing_table(tNFA_EE_MSG* p_data) {
-  LOG(DEBUG) << StringPrintf("%s", __func__);
+  LOG(DEBUG) << __func__;
 
   uint32_t xx;
   tNFA_EE_ECB* p_cb = nfa_ee_cb.ecb;
@@ -2306,6 +2311,29 @@ void nfa_ee_nci_nfcee_status_ntf(tNFA_EE_MSG* p_data) {
 
 /*******************************************************************************
 **
+** Function         nfa_ee_add_nfcee
+**
+** Description      Changes the RF state to Idle, HCI state to recovery and
+**                  discovers the NFCEE's
+**
+** Returns          void
+**
+*******************************************************************************/
+void nfa_ee_add_nfcee(tNFA_EE_MSG* /*p_data*/) {
+  if (nfa_hci_cb.hci_state != NFA_HCI_STATE_EE_RECOVERY) {
+    if (nfa_ee_cb.p_enable_cback) {
+      (*nfa_ee_cb.p_enable_cback)(NFA_EE_RECOVERY_INIT);
+      NFC_NfceeDiscover(true);
+    } else {
+      LOG(ERROR) << StringPrintf("%s: callback is empty", __func__);
+    }
+  } else {
+    LOG(VERBOSE) << StringPrintf("%s: Previous NFCEE INIT is going on",
+                                 __func__);
+  }
+}
+/*******************************************************************************
+**
 ** Function         nfa_ee_check_restore_complete
 **
 ** Description      Check if restore the NFA-EE related configuration to the
@@ -2365,8 +2393,12 @@ static void nfa_ee_build_discover_req_evt(tNFA_EE_DISCOVER_REQ* p_evt_data) {
   p_evt_data->num_ee = 0;
   p_cb = nfa_ee_cb.ecb;
   p_info = p_evt_data->ee_disc_info;
+  const size_t max_disc_info =
+      sizeof(p_evt_data->ee_disc_info) / sizeof(p_evt_data->ee_disc_info[0]);
 
-  for (xx = 0; xx < nfa_ee_cb.cur_ee && xx < NFA_EE_NUM_ECBS; xx++, p_cb++) {
+  for (xx = 0; xx < nfa_ee_cb.cur_ee && xx < NFA_EE_NUM_ECBS &&
+               p_evt_data->num_ee < max_disc_info;
+       xx++, p_cb++) {
     if ((p_cb->ee_status & NFA_EE_STATUS_INT_MASK) ||
         ((p_cb->ee_status != NFA_EE_STATUS_ACTIVE) &&
          (p_cb->ee_status !=
@@ -3139,7 +3171,7 @@ void nfa_ee_lmrt_to_nfcc(__attribute__((unused)) tNFA_EE_MSG* p_data) {
   if (nfa_ee_cb.cur_ee > 0 && nfa_ee_cb.cur_ee <= NFA_EE_NUM_ECBS) {
     p_cb = &nfa_ee_cb.ecb[nfa_ee_cb.cur_ee - 1];
   }
-  if (p_cb == nullptr) {
+  if (nfa_ee_cb.cur_ee > 0 && p_cb == nullptr) {
     LOG(ERROR) << StringPrintf("%s: p_cb is null", __func__);
     return;
   }

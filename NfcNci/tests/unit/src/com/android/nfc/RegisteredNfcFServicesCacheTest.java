@@ -1,4 +1,3 @@
-
 /*
  * Copyright (C) 2024 The Android Open Source Project
  *
@@ -38,12 +37,8 @@ import android.content.res.TypedArray;
 import android.content.res.XmlResourceParser;
 import android.nfc.cardemulation.HostNfcFService;
 import android.nfc.cardemulation.NfcFServiceInfo;
-import android.os.Build;
 import android.os.Handler;
-import android.os.Looper;
-import android.os.Message;
 import android.os.UserHandle;
-import android.os.test.TestLooper;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.util.Xml;
@@ -52,7 +47,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.android.dx.mockito.inline.extended.ExtendedMockito;
-import com.android.nfc.cardemulation.HostNfcFEmulationManager;
 import com.android.nfc.cardemulation.RegisteredNfcFServicesCache;
 
 import org.junit.After;
@@ -73,7 +67,7 @@ import java.util.List;
 @RunWith(AndroidJUnit4.class)
 public class RegisteredNfcFServicesCacheTest {
 
-    private static String TAG = RegisteredNfcFServicesCacheTest.class.getSimpleName();
+    private static final String TAG = RegisteredNfcFServicesCacheTest.class.getSimpleName();
     private MockitoSession mStaticMockSession;
     private RegisteredNfcFServicesCache mNfcFServicesCache;
     private int mUserId = -1;
@@ -82,94 +76,111 @@ public class RegisteredNfcFServicesCacheTest {
     @Before
     public void setUp() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        mStaticMockSession = ExtendedMockito.mockitoSession()
-                .mockStatic(Xml.class)
-                .mockStatic(NfcStatsLog.class)
-                .strictness(Strictness.LENIENT)
-                .startMocking();
-        Context mockContext = new ContextWrapper(context) {
-            public Intent registerReceiverForAllUsers(@Nullable BroadcastReceiver receiver,
-                    @NonNull IntentFilter filter, @Nullable String broadcastPermission,
-                    @Nullable Handler scheduler) {
-                return mock(Intent.class);
-            }
+        mStaticMockSession =
+                ExtendedMockito.mockitoSession()
+                        .mockStatic(Xml.class)
+                        .mockStatic(NfcStatsLog.class)
+                        .strictness(Strictness.LENIENT)
+                        .startMocking();
+        Context mockContext =
+                new ContextWrapper(context) {
+                    public Intent registerReceiverForAllUsers(
+                            @Nullable BroadcastReceiver receiver,
+                            @NonNull IntentFilter filter,
+                            @Nullable String broadcastPermission,
+                            @Nullable Handler scheduler) {
+                        return mock(Intent.class);
+                    }
 
-            public Context createPackageContextAsUser(
-                    @NonNull String packageName, @CreatePackageOptions int flags,
-                    @NonNull UserHandle user)
-                    throws PackageManager.NameNotFoundException {
-                Log.d(TAG, "createPackageContextAsUser called");
-                return this;
-            }
+                    @Override
+                    public Context createContextAsUser(@NonNull UserHandle user, int flags) {
+                        Log.d(TAG, "createContextAsUser called");
+                        return this;
+                    }
 
-            public PackageManager getPackageManager() {
-                PackageManager packageManager = mock(PackageManager.class);
-                ResolveInfo resolveInfo = mock(ResolveInfo.class);
-                ServiceInfo serviceInfo = mock(ServiceInfo.class);
-                serviceInfo.name = "nfc";
-                serviceInfo.packageName = "com.android.nfc";
-                serviceInfo.permission = android.Manifest.permission.BIND_NFC_SERVICE;
-                ApplicationInfo applicationInfo = mock(ApplicationInfo.class);
-                serviceInfo.applicationInfo = applicationInfo;
-                Resources resources = mock(Resources.class);
+                    @Override
+                    public Context createPackageContextAsUser(
+                            String packageName, int flags, UserHandle user) {
+                        Log.d(TAG, "createPackageContextAsUser called");
+                        return this;
+                    }
 
-                try {
-                    when(packageManager.getResourcesForApplication(applicationInfo)).thenReturn(
-                            resources);
-                } catch (PackageManager.NameNotFoundException e) {
-                    throw new RuntimeException(e);
-                }
-                XmlResourceParser parser = mock(XmlResourceParser.class);
-                AttributeSet attributeSet = mock(AttributeSet.class);
+                    public PackageManager getPackageManager() {
+                        PackageManager packageManager = mock(PackageManager.class);
+                        ResolveInfo resolveInfo = mock(ResolveInfo.class);
+                        ServiceInfo serviceInfo = mock(ServiceInfo.class);
+                        serviceInfo.name = "nfc";
+                        serviceInfo.packageName = "com.android.nfc";
+                        serviceInfo.permission = android.Manifest.permission.BIND_NFC_SERVICE;
+                        ApplicationInfo applicationInfo = mock(ApplicationInfo.class);
+                        serviceInfo.applicationInfo = applicationInfo;
+                        Resources resources = mock(Resources.class);
 
-                TypedArray typedArrayHost = mock(TypedArray.class);
-                when(typedArrayHost.getString(
-                        com.android.internal.R.styleable.HostNfcFService_description)).thenReturn(
-                        "nfc");
-                TypedArray typedArrayNfcid2 = mock(TypedArray.class);
-                when(typedArrayNfcid2.getString(
-                        com.android.internal.R.styleable.Nfcid2Filter_name)).thenReturn(
-                        "02FEC1DE32456789");
-                TypedArray typedArraySystem = mock(TypedArray.class);
-                when(typedArraySystem.getString(
-                        com.android.internal.R.styleable.SystemCodeFilter_name)).thenReturn(
-                        "42BC");
-                when(resources.obtainAttributes(any(), any())).thenReturn(typedArrayHost,
-                        typedArraySystem, typedArrayNfcid2);
+                        try {
+                            when(packageManager.getResourcesForApplication(applicationInfo))
+                                    .thenReturn(resources);
+                        } catch (PackageManager.NameNotFoundException e) {
+                            throw new RuntimeException(e);
+                        }
+                        XmlResourceParser parser = mock(XmlResourceParser.class);
+                        AttributeSet attributeSet = mock(AttributeSet.class);
 
-                when(Xml.asAttributeSet(parser)).thenReturn(attributeSet);
-                try {
-                    when(parser.getEventType()).thenReturn(XmlPullParser.START_TAG,
-                            XmlPullParser.END_TAG);
-                    when(parser.next()).thenReturn(XmlPullParser.START_TAG, XmlPullParser.START_TAG,
-                            XmlPullParser.END_TAG);
-                    when(parser.getName()).thenReturn("host-nfcf-service",
-                            "system-code-filter", "nfcid2-filter");
-                } catch (XmlPullParserException e) {
-                } catch (IOException e) {
-                    throw new RuntimeException(e);
-                }
-                when(serviceInfo.loadXmlMetaData(packageManager,
-                        HostNfcFService.SERVICE_META_DATA)).thenReturn(parser);
-                serviceInfo.loadXmlMetaData(packageManager, HostNfcFService.SERVICE_META_DATA);
-                resolveInfo.serviceInfo = serviceInfo;
-                List<ResolveInfo> list = new ArrayList<>();
-                list.add(resolveInfo);
-                when(packageManager.queryIntentServicesAsUser(any(),
-                        any(),
-                        any())).thenReturn(list);
-                return packageManager;
-            }
+                        TypedArray typedArrayHost = mock(TypedArray.class);
+                        when(typedArrayHost.getString(
+                                        com.android.internal.R.styleable
+                                                .HostNfcFService_description))
+                                .thenReturn("nfc");
+                        TypedArray typedArrayNfcid2 = mock(TypedArray.class);
+                        when(typedArrayNfcid2.getString(
+                                        com.android.internal.R.styleable.Nfcid2Filter_name))
+                                .thenReturn("02FEC1DE32456789");
+                        TypedArray typedArraySystem = mock(TypedArray.class);
+                        when(typedArraySystem.getString(
+                                        com.android.internal.R.styleable.SystemCodeFilter_name))
+                                .thenReturn("42BC");
+                        when(resources.obtainAttributes(any(), any()))
+                                .thenReturn(typedArrayHost, typedArraySystem, typedArrayNfcid2);
 
-        };
+                        when(Xml.asAttributeSet(parser)).thenReturn(attributeSet);
+                        try {
+                            when(parser.getEventType())
+                                    .thenReturn(XmlPullParser.START_TAG, XmlPullParser.END_TAG);
+                            when(parser.next())
+                                    .thenReturn(
+                                            XmlPullParser.START_TAG,
+                                            XmlPullParser.START_TAG,
+                                            XmlPullParser.END_TAG);
+                            when(parser.getName())
+                                    .thenReturn(
+                                            "host-nfcf-service",
+                                            "system-code-filter",
+                                            "nfcid2-filter");
+                        } catch (XmlPullParserException e) {
+                        } catch (IOException e) {
+                            throw new RuntimeException(e);
+                        }
+                        when(serviceInfo.loadXmlMetaData(
+                                        packageManager, HostNfcFService.SERVICE_META_DATA))
+                                .thenReturn(parser);
+                        serviceInfo.loadXmlMetaData(
+                                packageManager, HostNfcFService.SERVICE_META_DATA);
+                        resolveInfo.serviceInfo = serviceInfo;
+                        List<ResolveInfo> list = new ArrayList<>();
+                        list.add(resolveInfo);
+                        when(packageManager.queryIntentServicesAsUser(any(), any(), any()))
+                                .thenReturn(list);
+                        return packageManager;
+                    }
+                };
 
         mCallback = mock(RegisteredNfcFServicesCache.Callback.class);
 
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(
-                () -> mNfcFServicesCache =
-                        new RegisteredNfcFServicesCache(mockContext, mCallback));
+        InstrumentationRegistry.getInstrumentation()
+                .runOnMainSync(
+                        () ->
+                                mNfcFServicesCache =
+                                        new RegisteredNfcFServicesCache(mockContext, mCallback));
         Assert.assertNotNull(mNfcFServicesCache);
-
     }
 
     @After
@@ -219,7 +230,6 @@ public class RegisteredNfcFServicesCacheTest {
         Assert.assertNotNull(cName);
         Assert.assertEquals("com.android.nfc", cName.getPackageName());
     }
-
 
     @Test
     public void testGetService() {
@@ -280,11 +290,10 @@ public class RegisteredNfcFServicesCacheTest {
         when(Xml.newSerializer()).thenReturn(xmlSerializer);
         boolean isRemove = mNfcFServicesCache.removeSystemCodeForService(1, 0, cName);
         Assert.assertTrue(isRemove);
-
     }
 
     @Test
-    public void  testHasService() {
+    public void testHasService() {
         mNfcFServicesCache.invalidateCache(1);
         List<NfcFServiceInfo> services = mNfcFServicesCache.getServices(1);
         Assert.assertNotNull(services);
@@ -294,7 +303,6 @@ public class RegisteredNfcFServicesCacheTest {
         Assert.assertNotNull(cName);
         boolean hasService = mNfcFServicesCache.hasService(1, cName);
         Assert.assertTrue(hasService);
-
     }
 
     @Test

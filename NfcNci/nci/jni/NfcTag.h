@@ -308,6 +308,17 @@ class NfcTag {
 
   /*******************************************************************************
   **
+  ** Function:        isNdefDetectionTimedOut
+  **
+  ** Description:     Whether NDEF-detection algorithm has timed out.
+  **
+  ** Returns:         True if NDEF-detection algorithm timed out.
+  **
+  *******************************************************************************/
+  bool isNdefDetectionTimedOut();
+
+  /*******************************************************************************
+  **
   ** Function         setActive
   **
   ** Description      Sets the active state for the object
@@ -491,6 +502,18 @@ class NfcTag {
   **
   *******************************************************************************/
   void selectCompleteStatus(bool status);
+
+  /*******************************************************************************
+  **
+  ** Function:        resetTechnologies
+  **
+  ** Description:     Clear all data related to the technology, protocol of the
+  *tag.
+  **
+  ** Returns:         None
+  **
+  *******************************************************************************/
+  void resetTechnologies();
 
  private:
   std::vector<int> mTechnologyTimeoutsTable;
@@ -676,18 +699,6 @@ class NfcTag {
   *******************************************************************************/
   void fillNativeNfcTagMembers5(JNIEnv* e, jclass tag_cls, jobject tag,
                                 tNFA_ACTIVATED& activationData);
-
-  /*******************************************************************************
-  **
-  ** Function:        resetTechnologies
-  **
-  ** Description:     Clear all data related to the technology, protocol of the
-  *tag.
-  **
-  ** Returns:         None
-  **
-  *******************************************************************************/
-  void resetTechnologies();
 
   /*******************************************************************************
   **

@@ -22,8 +22,6 @@ import android.nfc.cardemulation.CardEmulation;
 
 /**
  * A class indicating default route, ISO-DEP route and off-host route.
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_NFC_OEM_EXTENSION)
@@ -84,7 +82,6 @@ public class RoutingStatus {
      * @return an integer defined in
      * {@link android.nfc.cardemulation.CardEmulation.ProtocolAndTechnologyRoute}
      */
-    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_OEM_EXTENSION_25Q4)
     @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
     @CardEmulation.ProtocolAndTechnologyRoute
     public int getDefaultFelicaRoute() {

@@ -28,6 +28,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -58,6 +59,7 @@ import android.os.Process;
 import android.os.RemoteException;
 import android.os.UserHandle;
 import android.os.WorkSource;
+import android.provider.Settings;
 import android.testing.AndroidTestingRunner;
 import android.testing.TestableLooper;
 
@@ -140,8 +142,6 @@ public class HostEmulationManagerTest {
     public void setUp() {
         mStaticMockSession =
                 ExtendedMockito.mockitoSession()
-                        .mockStatic(com.android.nfc.module.flags.Flags.class)
-                        .mockStatic(com.android.nfc.flags.Flags.class)
                         .mockStatic(NfcStatsLog.class)
                         .mockStatic(UserHandle.class)
                         .mockStatic(NfcAdapter.class)
@@ -149,6 +149,7 @@ public class HostEmulationManagerTest {
                         .mockStatic(NfcInjector.class)
                         .mockStatic(PerfettoTrigger.class)
                         .mockStatic(ActivityManager.class)
+                        .mockStatic(Settings.Secure.class)
                         .strictness(Strictness.LENIENT)
                         .startMocking();
         MockitoAnnotations.initMocks(this);
@@ -163,7 +164,6 @@ public class HostEmulationManagerTest {
         when(mNfcInjector.getNfcPackageName()).thenReturn(NFC_PACKAGE);
         when(mNfcInjector.getDeviceConfigFacade()).thenReturn(mDeviceConfigFacade);
         when(mNfcInjector.getScreenStateHelper()).thenReturn(mScreenStateHelper);
-        when(com.android.nfc.flags.Flags.statsdCeEventsFlag()).thenReturn(true);
         when(ActivityManager.getCurrentUser()).thenReturn(0);
         when(mContext.getSystemService(eq(PowerManager.class))).thenReturn(mPowerManager);
         when(mPowerManager.newWakeLock(anyInt(), anyString())).thenReturn(mWakeLock);
@@ -177,12 +177,18 @@ public class HostEmulationManagerTest {
 
         mHostEmulationManager =
                 new HostEmulationManager(
-                        mContext, mTestableLooper.getLooper(), mRegisteredAidCache, mStatsdUtils,
+                        mContext,
+                        mTestableLooper.getLooper(),
+                        mRegisteredAidCache,
+                        mStatsdUtils,
                         mNfcInjector);
     }
 
     @After
     public void tearDown() {
+        if (mHostEmulationManager != null && mHostEmulationManager.mHandler != null) {
+            mHostEmulationManager.mHandler.removeCallbacksAndMessages(null);
+        }
         mStaticMockSession.finishMocking();
     }
 
@@ -295,6 +301,43 @@ public class HostEmulationManagerTest {
     }
 
     @Test
+    public void testUpdatePollingLoopFilters_ignoreFrameSkippedForNonWallet() {
+        String ignoreFrame = "6A01CF0000";
+        Pattern ignoreFramePattern = Pattern.compile("6A01CF000.");
+
+        ApduServiceInfo nonWalletService = mock(ApduServiceInfo.class);
+        when(nonWalletService.getPollingLoopFilters()).thenReturn(List.of(ignoreFrame));
+        when(nonWalletService.getPollingLoopPatternFilters())
+                .thenReturn(List.of(ignoreFramePattern));
+        when(mRegisteredAidCache.isDefaultOrAssociatedWalletService(nonWalletService, USER_ID))
+                .thenReturn(false);
+
+        ApduServiceInfo walletService = mock(ApduServiceInfo.class);
+        when(walletService.getPollingLoopFilters()).thenReturn(List.of(ignoreFrame));
+        when(walletService.getPollingLoopPatternFilters()).thenReturn(List.of(ignoreFramePattern));
+        when(mRegisteredAidCache.isDefaultOrAssociatedWalletService(walletService, USER_ID))
+                .thenReturn(true);
+
+        mHostEmulationManager.updatePollingLoopFilters(
+                USER_ID, List.of(nonWalletService, walletService));
+
+        Map<String, List<ApduServiceInfo>> filtersForUser =
+                mHostEmulationManager.getPollingLoopFilters().get(USER_ID);
+        Map<Pattern, List<ApduServiceInfo>> patternFiltersForUser =
+                mHostEmulationManager.getPollingLoopPatternFilters().get(USER_ID);
+
+        assertNotNull(filtersForUser);
+        assertNotNull(patternFiltersForUser);
+        assertTrue(filtersForUser.containsKey(ignoreFrame));
+        assertFalse(filtersForUser.get(ignoreFrame).contains(nonWalletService));
+        assertTrue(filtersForUser.get(ignoreFrame).contains(walletService));
+
+        assertTrue(patternFiltersForUser.containsKey(ignoreFramePattern));
+        assertFalse(patternFiltersForUser.get(ignoreFramePattern).contains(nonWalletService));
+        assertTrue(patternFiltersForUser.get(ignoreFramePattern).contains(walletService));
+    }
+
+    @Test
     public void testOnPollingLoopDetected_activeServiceAlreadyBound_overlappingServices()
             throws PackageManager.NameNotFoundException, RemoteException {
         ApduServiceInfo serviceWithFilter = mock(ApduServiceInfo.class);
@@ -323,9 +366,11 @@ public class HostEmulationManagerTest {
         mHostEmulationManager.mPaymentServiceName = WALLET_PAYMENT_SERVICE;
         when(mPackageManager.getApplicationInfo(eq(WALLET_HOLDER_PACKAGE_NAME), eq(0)))
                 .thenReturn(applicationInfo);
-        when(mPackageManager.getPackageUidAsUser(eq(WALLET_HOLDER_PACKAGE_NAME),
-                eq(PackageManager.PackageInfoFlags.of(0)), eq(USER_ID))).thenReturn(
-                        WALLET_HOLDER_UID);
+        when(mPackageManager.getPackageUidAsUser(
+                        eq(WALLET_HOLDER_PACKAGE_NAME),
+                        eq(PackageManager.PackageInfoFlags.of(0)),
+                        eq(USER_ID)))
+                .thenReturn(WALLET_HOLDER_UID);
         String data = "filter";
         PollingFrame frame1 =
                 new PollingFrame(
@@ -349,8 +394,8 @@ public class HostEmulationManagerTest {
         assertTrue(frame1.getTriggeredAutoTransact());
         assertEquals(HostEmulationManager.STATE_POLLING_LOOP, mHostEmulationManager.mState.get());
         verify(mStatsdUtils).logAutoTransactReported(StatsdUtils.PROCESSOR_HOST, data.getBytes());
-        verify(mStatsdUtils).setNextObserveModeTriggerSource(
-                StatsdUtils.TRIGGER_SOURCE_AUTO_TRANSACT);
+        verify(mStatsdUtils)
+                .setNextObserveModeTriggerSource(StatsdUtils.TRIGGER_SOURCE_AUTO_TRANSACT);
     }
 
     @Test
@@ -367,8 +412,7 @@ public class HostEmulationManagerTest {
         when(mContext.getPackageManager()).thenReturn(mPackageManager);
         when(mRegisteredAidCache.getPreferredService())
                 .thenReturn(new ComponentNameAndUser(USER_ID, WALLET_PAYMENT_SERVICE));
-        when(mRegisteredAidCache.getPreferredServiceInfo())
-                .thenReturn(serviceWithFilter);
+        when(mRegisteredAidCache.getPreferredServiceInfo()).thenReturn(serviceWithFilter);
         ApplicationInfo applicationInfo = new ApplicationInfo();
         applicationInfo.uid = USER_ID;
         when(mPackageManager.getApplicationInfo(eq(WALLET_HOLDER_PACKAGE_NAME), eq(0)))
@@ -434,8 +478,11 @@ public class HostEmulationManagerTest {
     public void testOnPreferredForegroundServiceChanged_nullService() {
         mHostEmulationManager.mComponentNameToConnectionsMap.put(
                 new ComponentNameAndUser(USER_ID, WALLET_PAYMENT_SERVICE),
-                new HostEmulationManager.HostEmulationConnection(USER_ID, WALLET_PAYMENT_SERVICE,
-                        mHostEmulationManager.getServiceConnection(), mMessenger));
+                new HostEmulationManager.HostEmulationConnection(
+                        USER_ID,
+                        WALLET_PAYMENT_SERVICE,
+                        mHostEmulationManager.getServiceConnection(),
+                        mMessenger));
 
         mHostEmulationManager.onPreferredForegroundServiceChanged(
                 new ComponentNameAndUser(USER_ID, null));
@@ -452,8 +499,11 @@ public class HostEmulationManagerTest {
         UserHandle userHandle = UserHandle.of(USER_ID);
         mHostEmulationManager.mComponentNameToConnectionsMap.put(
                 new ComponentNameAndUser(USER_ID, WALLET_PAYMENT_SERVICE),
-                new HostEmulationManager.HostEmulationConnection(USER_ID, WALLET_PAYMENT_SERVICE,
-                        mHostEmulationManager.getServiceConnection(), mMessenger));
+                new HostEmulationManager.HostEmulationConnection(
+                        USER_ID,
+                        WALLET_PAYMENT_SERVICE,
+                        mHostEmulationManager.getServiceConnection(),
+                        mMessenger));
 
         mHostEmulationManager.onPreferredForegroundServiceChanged(
                 new ComponentNameAndUser(USER_ID, WALLET_PAYMENT_SERVICE));
@@ -462,6 +512,38 @@ public class HostEmulationManagerTest {
         verify(mContext).getSystemService(eq(KeyguardManager.class));
         verifyNoMoreInteractions(mContext);
         assertTrue(mHostEmulationManager.isServiceBounded(USER_ID, WALLET_PAYMENT_SERVICE));
+    }
+
+    @Test
+    public void testOnPreferredForegroundServiceChanged_nullService_inFlightServiceConnection() {
+        ServiceConnection mockConnection = mock(ServiceConnection.class);
+        mHostEmulationManager.mComponentNameToConnectionsMap.put(
+                new ComponentNameAndUser(USER_ID, WALLET_PAYMENT_SERVICE),
+                new HostEmulationManager.HostEmulationConnection(
+                        USER_ID, WALLET_PAYMENT_SERVICE, mockConnection, null));
+
+        mHostEmulationManager.onPreferredForegroundServiceChanged(
+                new ComponentNameAndUser(USER_ID, null));
+
+        verify(mContext).getSystemService(eq(PowerManager.class));
+        verify(mContext).getSystemService(eq(KeyguardManager.class));
+        verify(mContext).unbindService(eq(mockConnection));
+        verifyNoMoreInteractions(mContext);
+    }
+
+    @Test
+    public void testBindServiceIfNeededLocked_inFlightServiceConnection_skipsDuplicateBind() {
+        ServiceConnection mockConnection = mock(ServiceConnection.class);
+        mHostEmulationManager.mComponentNameToConnectionsMap.put(
+                new ComponentNameAndUser(USER_ID, WALLET_PAYMENT_SERVICE),
+                new HostEmulationManager.HostEmulationConnection(
+                        USER_ID, WALLET_PAYMENT_SERVICE, mockConnection, null));
+
+        Messenger messenger =
+                mHostEmulationManager.bindServiceIfNeededLocked(USER_ID, WALLET_PAYMENT_SERVICE);
+
+        assertNull(messenger);
+        verify(mContext, never()).bindServiceAsUser(any(), any(), anyInt(), any());
     }
 
     @Test
@@ -596,6 +678,7 @@ public class HostEmulationManagerTest {
         aidResolveInfo.services.add(apduServiceInfo);
         aidResolveInfo.category = CardEmulation.CATEGORY_PAYMENT;
         when(apduServiceInfo.requiresUnlock()).thenReturn(true);
+        when(apduServiceInfo.getComponent()).thenReturn(WALLET_PAYMENT_SERVICE);
         when(apduServiceInfo.getUid()).thenReturn(USER_ID);
         when(mNfcService.isSecureNfcEnabled()).thenReturn(false);
         when(mNfcInjector.isDeviceLocked()).thenReturn(true);
@@ -618,6 +701,39 @@ public class HostEmulationManagerTest {
     }
 
     @Test
+    public void testOnHostEmulationData_w4Select_default_requiresUnlock_gestureExchange() {
+        byte[] mockAidData = createSelectAidData(NfcService.GESTURE_EXCHANGE_AID);
+        mHostEmulationManager.mState.set(HostEmulationManager.STATE_W4_SELECT);
+        ApduServiceInfo apduServiceInfo = mock(ApduServiceInfo.class);
+        RegisteredAidCache.AidResolveInfo aidResolveInfo = mRegisteredAidCache.new AidResolveInfo();
+        aidResolveInfo.services = new ArrayList<>();
+        aidResolveInfo.services.add(apduServiceInfo);
+        aidResolveInfo.category = CardEmulation.CATEGORY_OTHER;
+        when(apduServiceInfo.requiresUnlock()).thenReturn(true);
+        when(apduServiceInfo.getComponent()).thenReturn(WALLET_PAYMENT_SERVICE);
+        when(apduServiceInfo.getUid()).thenReturn(USER_ID);
+        when(apduServiceInfo.getAids()).thenReturn(List.of(NfcService.GESTURE_EXCHANGE_AID));
+        when(mNfcService.isSecureNfcEnabled()).thenReturn(false);
+        when(mNfcInjector.isDeviceLocked()).thenReturn(true);
+        aidResolveInfo.defaultService = apduServiceInfo;
+        when(mRegisteredAidCache.resolveAid(eq(NfcService.GESTURE_EXCHANGE_AID)))
+                .thenReturn(aidResolveInfo);
+
+        mHostEmulationManager.onHostEmulationData(mockAidData);
+
+        verify(apduServiceInfo, times(1)).getUid();
+        verify(mStatsdUtils).setCardEmulationEventCategory(eq(CardEmulation.CATEGORY_OTHER));
+        verify(mStatsdUtils).setCardEmulationEventUid(eq(USER_ID));
+        verify(mRegisteredAidCache).resolveAid(eq(NfcService.GESTURE_EXCHANGE_AID));
+        verify(mNfcService, org.mockito.Mockito.never()).sendRequireUnlockIntent();
+        verify(mNfcService).sendData(eq(HostEmulationManager.AID_NOT_FOUND));
+        verify(mContext).getSystemService(eq(PowerManager.class));
+        verify(mContext).getSystemService(eq(KeyguardManager.class));
+        verify(mContext, org.mockito.Mockito.never()).startActivityAsUser(any(), any());
+        verifyNoMoreInteractions(mContext);
+    }
+
+    @Test
     public void testOnHostEmulationData_stateW4Select_defaultServiceExists_secureNfcEnabled() {
         byte[] mockAidData = createSelectAidData(MOCK_AID);
         mHostEmulationManager.mState.set(HostEmulationManager.STATE_W4_SELECT);
@@ -627,6 +743,7 @@ public class HostEmulationManagerTest {
         aidResolveInfo.services.add(apduServiceInfo);
         aidResolveInfo.category = CardEmulation.CATEGORY_PAYMENT;
         when(apduServiceInfo.requiresUnlock()).thenReturn(false);
+        when(apduServiceInfo.getComponent()).thenReturn(WALLET_PAYMENT_SERVICE);
         when(mNfcService.isSecureNfcEnabled()).thenReturn(true);
         when(mNfcInjector.isDeviceLocked()).thenReturn(true);
         aidResolveInfo.defaultService = apduServiceInfo;
@@ -658,11 +775,12 @@ public class HostEmulationManagerTest {
         aidResolveInfo.services.add(apduServiceInfo);
         when(apduServiceInfo.requiresUnlock()).thenReturn(false);
         when(apduServiceInfo.requiresScreenOn()).thenReturn(true);
+        when(apduServiceInfo.getComponent()).thenReturn(WALLET_PAYMENT_SERVICE);
         when(mNfcService.isSecureNfcEnabled()).thenReturn(false);
         when(mKeyguardManager.isKeyguardLocked()).thenReturn(true);
         when(mPowerManager.isScreenOn()).thenReturn(false);
-        when(mScreenStateHelper.checkScreenState(anyBoolean())).thenReturn(
-                ScreenStateHelper.SCREEN_STATE_OFF_LOCKED);
+        when(mScreenStateHelper.checkScreenState())
+                .thenReturn(ScreenStateHelper.SCREEN_STATE_OFF_LOCKED);
         aidResolveInfo.defaultService = apduServiceInfo;
         when(mRegisteredAidCache.resolveAid(eq(MOCK_AID))).thenReturn(aidResolveInfo);
 
@@ -691,11 +809,12 @@ public class HostEmulationManagerTest {
         when(apduServiceInfo.requiresUnlock()).thenReturn(false);
         when(apduServiceInfo.requiresScreenOn()).thenReturn(false);
         when(apduServiceInfo.isOnHost()).thenReturn(false);
+        when(apduServiceInfo.getComponent()).thenReturn(WALLET_PAYMENT_SERVICE);
         when(mNfcService.isSecureNfcEnabled()).thenReturn(false);
         when(mKeyguardManager.isKeyguardLocked()).thenReturn(true);
         when(mPowerManager.isScreenOn()).thenReturn(true);
-        when(mScreenStateHelper.checkScreenState(anyBoolean())).thenReturn(
-                ScreenStateHelper.SCREEN_STATE_ON_LOCKED);
+        when(mScreenStateHelper.checkScreenState())
+                .thenReturn(ScreenStateHelper.SCREEN_STATE_ON_LOCKED);
         aidResolveInfo.defaultService = apduServiceInfo;
         when(mRegisteredAidCache.resolveAid(eq(MOCK_AID))).thenReturn(aidResolveInfo);
 
@@ -714,6 +833,7 @@ public class HostEmulationManagerTest {
 
     @Test
     public void testOnHostEmulationData_stateW4Select_noDefaultService_noActiveService() {
+        int apduServiceUid = 12345;
         byte[] mockAidData = createSelectAidData(MOCK_AID);
         mHostEmulationManager.mState.set(HostEmulationManager.STATE_W4_SELECT);
         ApduServiceInfo apduServiceInfo = mock(ApduServiceInfo.class);
@@ -721,6 +841,7 @@ public class HostEmulationManagerTest {
         aidResolveInfo.category = CardEmulation.CATEGORY_PAYMENT;
         aidResolveInfo.services = new ArrayList<>();
         aidResolveInfo.services.add(apduServiceInfo);
+        when(apduServiceInfo.getUid()).thenReturn(apduServiceUid);
         when(mRegisteredAidCache.resolveAid(eq(MOCK_AID))).thenReturn(aidResolveInfo);
         when(apduServiceInfo.getComponent()).thenReturn(WALLET_PAYMENT_SERVICE);
 
@@ -728,7 +849,10 @@ public class HostEmulationManagerTest {
 
         ExtendedMockito.verify(
                 () -> {
-                    NfcStatsLog.write(NfcStatsLog.NFC_AID_CONFLICT_OCCURRED, MOCK_AID);
+                    NfcStatsLog.write(
+                            NfcStatsLog.NFC_AID_CONFLICT_OCCURRED,
+                            MOCK_AID,
+                            new int[] {apduServiceUid});
                 });
         verify(mStatsdUtils).setCardEmulationEventCategory(eq(CardEmulation.CATEGORY_OTHER));
         verify(mStatsdUtils).logCardEmulationWrongSettingEvent();
@@ -754,13 +878,13 @@ public class HostEmulationManagerTest {
         aidResolveInfo.category = CardEmulation.CATEGORY_PAYMENT;
         when(apduServiceInfo.requiresUnlock()).thenReturn(false);
         when(apduServiceInfo.requiresScreenOn()).thenReturn(false);
-        when(apduServiceInfo.isOnHost()).thenReturn(false);
+        when(apduServiceInfo.isOnHost()).thenReturn(true);
         when(apduServiceInfo.getComponent()).thenReturn(WALLET_PAYMENT_SERVICE);
         when(mNfcService.isSecureNfcEnabled()).thenReturn(false);
         when(mKeyguardManager.isKeyguardLocked()).thenReturn(false);
         when(mPowerManager.isScreenOn()).thenReturn(true);
-                when(mScreenStateHelper.checkScreenState(anyBoolean())).thenReturn(
-                ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
+        when(mScreenStateHelper.checkScreenState())
+                .thenReturn(ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
         when(mRegisteredAidCache.resolveAid(eq(MOCK_AID))).thenReturn(aidResolveInfo);
         mHostEmulationManager.mActiveServiceName = WALLET_PAYMENT_SERVICE;
         mHostEmulationManager.mActiveService = mMessenger;
@@ -795,7 +919,7 @@ public class HostEmulationManagerTest {
         when(mDeviceConfigFacade.getCeWakeLockTimeoutMillis()).thenReturn(1000);
         when(mContext.getPackageManager()).thenReturn(mPackageManager);
         when(mPackageManager.getPackageUidAsUser(
-                eq(WALLET_HOLDER_PACKAGE_NAME), any(), eq(USER_ID)))
+                        eq(WALLET_HOLDER_PACKAGE_NAME), any(), eq(USER_ID)))
                 .thenReturn(WALLET_HOLDER_UID);
         when(mContext.bindServiceAsUser(any(), any(), anyInt(), any())).thenReturn(true);
 
@@ -813,14 +937,14 @@ public class HostEmulationManagerTest {
         aidResolveInfo.category = CardEmulation.CATEGORY_PAYMENT;
         when(apduServiceInfo.requiresUnlock()).thenReturn(false);
         when(apduServiceInfo.requiresScreenOn()).thenReturn(false);
-        when(apduServiceInfo.isOnHost()).thenReturn(false);
+        when(apduServiceInfo.isOnHost()).thenReturn(true);
         when(apduServiceInfo.getComponent()).thenReturn(WALLET_PAYMENT_SERVICE);
         when(apduServiceInfo.getUid()).thenReturn(USER_ID);
         when(mNfcService.isSecureNfcEnabled()).thenReturn(false);
         when(mKeyguardManager.isKeyguardLocked()).thenReturn(false);
         when(mPowerManager.isScreenOn()).thenReturn(true);
-        when(mScreenStateHelper.checkScreenState(anyBoolean())).thenReturn(
-                ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
+        when(mScreenStateHelper.checkScreenState())
+                .thenReturn(ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
         when(mRegisteredAidCache.resolveAid(eq(MOCK_AID))).thenReturn(aidResolveInfo);
         mHostEmulationManager.mActiveServiceName = WALLET_PAYMENT_SERVICE;
         mHostEmulationManager.mPaymentServiceBound = false;
@@ -838,8 +962,8 @@ public class HostEmulationManagerTest {
         verify(mContext).getSystemService(eq(KeyguardManager.class));
         verify(mContext).getPackageManager();
         verify(mPackageManager).getPackageUidAsUser(anyString(), any(), anyInt());
-        verify(mWakeLock).setWorkSource(
-                eq(new WorkSource(WALLET_HOLDER_UID, WALLET_HOLDER_PACKAGE_NAME)));
+        verify(mWakeLock)
+                .setWorkSource(eq(new WorkSource(WALLET_HOLDER_UID, WALLET_HOLDER_PACKAGE_NAME)));
         verify(mContext)
                 .bindServiceAsUser(
                         mIntentArgumentCaptor.capture(),
@@ -923,13 +1047,13 @@ public class HostEmulationManagerTest {
         aidResolveInfo.category = CardEmulation.CATEGORY_PAYMENT;
         when(apduServiceInfo.requiresUnlock()).thenReturn(false);
         when(apduServiceInfo.requiresScreenOn()).thenReturn(false);
-        when(apduServiceInfo.isOnHost()).thenReturn(false);
+        when(apduServiceInfo.isOnHost()).thenReturn(true);
         when(apduServiceInfo.getComponent()).thenReturn(WALLET_PAYMENT_SERVICE);
         when(mNfcService.isSecureNfcEnabled()).thenReturn(false);
         when(mKeyguardManager.isKeyguardLocked()).thenReturn(false);
         when(mPowerManager.isScreenOn()).thenReturn(true);
-        when(mScreenStateHelper.checkScreenState(anyBoolean())).thenReturn(
-                ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
+        when(mScreenStateHelper.checkScreenState())
+                .thenReturn(ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
         when(mRegisteredAidCache.resolveAid(eq(MOCK_AID))).thenReturn(aidResolveInfo);
         mHostEmulationManager.mActiveServiceName = WALLET_PAYMENT_SERVICE;
         mHostEmulationManager.mActiveService = mMessenger;
@@ -966,14 +1090,14 @@ public class HostEmulationManagerTest {
         aidResolveInfo.category = CardEmulation.CATEGORY_PAYMENT;
         when(apduServiceInfo.requiresUnlock()).thenReturn(false);
         when(apduServiceInfo.requiresScreenOn()).thenReturn(false);
-        when(apduServiceInfo.isOnHost()).thenReturn(false);
+        when(apduServiceInfo.isOnHost()).thenReturn(true);
         when(apduServiceInfo.getComponent()).thenReturn(WALLET_PAYMENT_SERVICE);
         when(apduServiceInfo.getUid()).thenReturn(USER_ID);
         when(mNfcService.isSecureNfcEnabled()).thenReturn(false);
         when(mKeyguardManager.isKeyguardLocked()).thenReturn(false);
         when(mPowerManager.isScreenOn()).thenReturn(true);
-        when(mScreenStateHelper.checkScreenState(anyBoolean())).thenReturn(
-                ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
+        when(mScreenStateHelper.checkScreenState())
+                .thenReturn(ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
         when(mRegisteredAidCache.resolveAid(eq(MOCK_AID))).thenReturn(aidResolveInfo);
         mHostEmulationManager.mActiveServiceName = WALLET_PAYMENT_SERVICE;
         mHostEmulationManager.mPaymentServiceBound = false;
@@ -1018,8 +1142,11 @@ public class HostEmulationManagerTest {
         mHostEmulationManager.mActiveService = mMessenger;
         mHostEmulationManager.mComponentNameToConnectionsMap.put(
                 new ComponentNameAndUser(USER_ID, WALLET_PAYMENT_SERVICE),
-                new HostEmulationManager.HostEmulationConnection(USER_ID, WALLET_PAYMENT_SERVICE,
-                        mHostEmulationManager.getServiceConnection(), mMessenger));
+                new HostEmulationManager.HostEmulationConnection(
+                        USER_ID,
+                        WALLET_PAYMENT_SERVICE,
+                        mHostEmulationManager.getServiceConnection(),
+                        mMessenger));
         mHostEmulationManager.mEnableObserveModeAfterTransaction = true;
 
         mHostEmulationManager.onHostEmulationDeactivated();
@@ -1097,8 +1224,11 @@ public class HostEmulationManagerTest {
         mHostEmulationManager.mActiveService = mMessenger;
         mHostEmulationManager.mComponentNameToConnectionsMap.put(
                 new ComponentNameAndUser(USER_ID, WALLET_PAYMENT_SERVICE),
-                new HostEmulationManager.HostEmulationConnection(USER_ID, WALLET_PAYMENT_SERVICE,
-                        mHostEmulationManager.getServiceConnection(), mMessenger));
+                new HostEmulationManager.HostEmulationConnection(
+                        USER_ID,
+                        WALLET_PAYMENT_SERVICE,
+                        mHostEmulationManager.getServiceConnection(),
+                        mMessenger));
         mHostEmulationManager.mState.set(HostEmulationManager.STATE_XFER);
 
         mHostEmulationManager.onOffHostAidSelectedOrTransaction();
@@ -1126,8 +1256,11 @@ public class HostEmulationManagerTest {
         mHostEmulationManager.mActiveService = mMessenger;
         mHostEmulationManager.mComponentNameToConnectionsMap.put(
                 new ComponentNameAndUser(USER_ID, WALLET_PAYMENT_SERVICE),
-                new HostEmulationManager.HostEmulationConnection(USER_ID, WALLET_PAYMENT_SERVICE,
-                        mHostEmulationManager.getServiceConnection(), mMessenger));
+                new HostEmulationManager.HostEmulationConnection(
+                        USER_ID,
+                        WALLET_PAYMENT_SERVICE,
+                        mHostEmulationManager.getServiceConnection(),
+                        mMessenger));
         mHostEmulationManager.mState.set(HostEmulationManager.STATE_IDLE);
 
         mHostEmulationManager.onOffHostAidSelectedOrTransaction();
@@ -1139,7 +1272,7 @@ public class HostEmulationManagerTest {
         verify(mContext).getSystemService(eq(PowerManager.class));
         verify(mContext).getSystemService(eq(KeyguardManager.class));
         verify(mContext).sendBroadcastAsUser(mIntentArgumentCaptor.capture(), eq(UserHandle.ALL));
-        assertEquals(HostEmulationManager.STATE_W4_SELECT, mHostEmulationManager.getState());
+        assertEquals(HostEmulationManager.STATE_IDLE, mHostEmulationManager.getState());
         Intent intent = mIntentArgumentCaptor.getValue();
         assertEquals(TapAgainDialog.ACTION_CLOSE, intent.getAction());
         assertEquals(NFC_PACKAGE, intent.getPackage());
@@ -1153,12 +1286,14 @@ public class HostEmulationManagerTest {
         IBinder service = mock(IBinder.class);
         mHostEmulationManager.mState.set(HostEmulationManager.STATE_W4_SELECT);
         mHostEmulationManager.mSelectApdu = new byte[3];
+        int currentUserId = UserHandle.CURRENT.getIdentifier();
+        mHostEmulationManager.mSelectApduTarget =
+                new ComponentNameAndUser(currentUserId, WALLET_PAYMENT_SERVICE);
 
         mHostEmulationManager
                 .getServiceConnection()
                 .onServiceConnected(WALLET_PAYMENT_SERVICE, service);
 
-        int currentUserId = UserHandle.CURRENT.getIdentifier();
         assertTrue(mHostEmulationManager.isServiceBounded(currentUserId, WALLET_PAYMENT_SERVICE));
         verify(mStatsdUtils).notifyCardEmulationEventServiceBound();
         assertEquals(HostEmulationManager.STATE_XFER, mHostEmulationManager.getState());
@@ -1205,8 +1340,10 @@ public class HostEmulationManagerTest {
         mHostEmulationManager.mComponentNameToConnectionsMap.put(
                 new ComponentNameAndUser(currentUserId, WALLET_PAYMENT_SERVICE),
                 new HostEmulationManager.HostEmulationConnection(
-                        currentUserId, WALLET_PAYMENT_SERVICE,
-                        mHostEmulationManager.getServiceConnection(), mMessenger));
+                        currentUserId,
+                        WALLET_PAYMENT_SERVICE,
+                        mHostEmulationManager.getServiceConnection(),
+                        mMessenger));
 
         mHostEmulationManager.getServiceConnection().onServiceDisconnected(WALLET_PAYMENT_SERVICE);
 
@@ -1286,8 +1423,7 @@ public class HostEmulationManagerTest {
 
         mHostEmulationManager.getPaymentConnection().onBindingDied(WALLET_PAYMENT_SERVICE);
 
-        verify(mContext, times(2))
-                .unbindService(eq(mHostEmulationManager.getPaymentConnection()));
+        verify(mContext, times(2)).unbindService(eq(mHostEmulationManager.getPaymentConnection()));
         assertFalse(
                 verify(mContext)
                         .bindServiceAsUser(
@@ -1341,8 +1477,7 @@ public class HostEmulationManagerTest {
     }
 
     @Test
-    public void testOnHostEmulationData_bindServiceAsUserReturnsFalse()
-            throws RemoteException {
+    public void testOnHostEmulationData_bindServiceAsUserReturnsFalse() throws RemoteException {
         when(mContext.bindServiceAsUser(any(), any(), anyInt(), any())).thenReturn(false);
         byte[] mockAidData = createSelectAidData(MOCK_AID);
         mHostEmulationManager.mState.set(HostEmulationManager.STATE_XFER);
@@ -1353,14 +1488,14 @@ public class HostEmulationManagerTest {
         aidResolveInfo.category = CardEmulation.CATEGORY_PAYMENT;
         when(apduServiceInfo.requiresUnlock()).thenReturn(false);
         when(apduServiceInfo.requiresScreenOn()).thenReturn(false);
-        when(apduServiceInfo.isOnHost()).thenReturn(false);
+        when(apduServiceInfo.isOnHost()).thenReturn(true);
         when(apduServiceInfo.getComponent()).thenReturn(WALLET_PAYMENT_SERVICE);
         when(apduServiceInfo.getUid()).thenReturn(USER_ID);
         when(mNfcService.isSecureNfcEnabled()).thenReturn(false);
         when(mKeyguardManager.isKeyguardLocked()).thenReturn(false);
         when(mPowerManager.isScreenOn()).thenReturn(true);
-        when(mScreenStateHelper.checkScreenState(anyBoolean())).thenReturn(
-                ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
+        when(mScreenStateHelper.checkScreenState())
+                .thenReturn(ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
         when(mRegisteredAidCache.resolveAid(eq(MOCK_AID))).thenReturn(aidResolveInfo);
         mHostEmulationManager.mActiveServiceName = WALLET_PAYMENT_SERVICE;
         mHostEmulationManager.mPaymentServiceBound = false;
@@ -1431,8 +1566,7 @@ public class HostEmulationManagerTest {
         // Preferred payment service is defined, but not bound
         when(mRegisteredAidCache.getPreferredService())
                 .thenReturn(new ComponentNameAndUser(USER_ID, WALLET_PAYMENT_SERVICE));
-        when(mRegisteredAidCache.getPreferredServiceInfo())
-                .thenReturn(serviceWithFilter);
+        when(mRegisteredAidCache.getPreferredServiceInfo()).thenReturn(serviceWithFilter);
         when(mRegisteredAidCache.getPreferredPaymentService())
                 .thenReturn(new ComponentNameAndUser(USER_ID, WALLET_PAYMENT_SERVICE));
         mHostEmulationManager.mPaymentServiceName = WALLET_PAYMENT_SERVICE;
@@ -1477,8 +1611,7 @@ public class HostEmulationManagerTest {
         // Preferred payment service is defined, but not bound
         when(mRegisteredAidCache.getPreferredService())
                 .thenReturn(new ComponentNameAndUser(USER_ID, WALLET_PAYMENT_SERVICE));
-        when(mRegisteredAidCache.getPreferredServiceInfo())
-                .thenReturn(serviceWithFilter);
+        when(mRegisteredAidCache.getPreferredServiceInfo()).thenReturn(serviceWithFilter);
         when(mRegisteredAidCache.getPreferredPaymentService())
                 .thenReturn(new ComponentNameAndUser(USER_ID, WALLET_PAYMENT_SERVICE));
         mHostEmulationManager.mPaymentServiceName = null;
@@ -1499,15 +1632,19 @@ public class HostEmulationManagerTest {
         assertNotNull(mHostEmulationManager.mUnprocessedPollingFrames);
 
         // Attempt to bind to payment service
-        verify(mContext).bindServiceAsUser(any(), eq(mHostEmulationManager.getPaymentConnection()),
-                anyInt(), eq(USER_HANDLE));
-
+        verify(mContext)
+                .bindServiceAsUser(
+                        any(),
+                        eq(mHostEmulationManager.getPaymentConnection()),
+                        anyInt(),
+                        eq(USER_HANDLE));
 
         // Binding is complete and we sent any pending polling frames
         IBinder mockBinder = mock(IBinder.class);
         mHostEmulationManager.mLastBoundPaymentServiceName = WALLET_PAYMENT_SERVICE;
-        mHostEmulationManager.getPaymentConnection().onServiceConnected(
-                WALLET_PAYMENT_SERVICE, mockBinder);
+        mHostEmulationManager
+                .getPaymentConnection()
+                .onServiceConnected(WALLET_PAYMENT_SERVICE, mockBinder);
 
         verify(mockBinder).transact(eq(1), any(), eq(null), eq(1));
 
@@ -1517,16 +1654,15 @@ public class HostEmulationManagerTest {
 
     @Test
     public void testSlowTapTrace() {
-        when(com.android.nfc.module.flags.Flags.nfcHceLatencyEvents()).thenReturn(true);
-
         mHostEmulationManager.onFieldChangeDetected(true);
         mHostEmulationManager.onHostEmulationActivated();
 
-        assertTrue(mHostEmulationManager.mFieldOnTime
-                > mHostEmulationManager.mDeviceConfig.getSlowTapThresholdMillis());
+        assertTrue(
+                mHostEmulationManager.mFieldOnTime
+                        > mHostEmulationManager.mDeviceConfig.getSlowTapThresholdMillis());
 
         mHostEmulationManager.mFieldOnTime -=
-                mHostEmulationManager.mDeviceConfig.getSlowTapThresholdMillis()- 1;
+                mHostEmulationManager.mDeviceConfig.getSlowTapThresholdMillis() - 1;
 
         mHostEmulationManager.onHostEmulationDeactivated();
 
@@ -1580,6 +1716,389 @@ public class HostEmulationManagerTest {
         assertEquals(flags, intent.getFlags());
         assertEquals(
                 AppChooserActivity.class.getCanonicalName(), intent.getComponent().getClassName());
+    }
+
+    @Test
+    public void testOnOffHostAidSelected_ndefAid_enableObserveMode() {
+        when(mPowerManager.isScreenOn()).thenReturn(true);
+        when(mScreenStateHelper.checkScreenState())
+                .thenReturn(ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
+        when(mKeyguardManager.isKeyguardLocked()).thenReturn(false);
+        when(mNfcAdapter.isObserveModeSupported()).thenReturn(true);
+        ContentResolver contentResolver = mock(ContentResolver.class);
+        when(mContext.getContentResolver()).thenReturn(contentResolver);
+        when(Settings.Secure.getString(
+                        any(), eq(HostEmulationManager.GESTURE_POLL_FRAME_SETTINGS_KEY)))
+                .thenReturn("true");
+        when(Settings.Secure.getInt(
+                        any(),
+                        eq(HostEmulationManager.TTX_CONFLICT_HANDLING_SETTINGS_KEY),
+                        anyInt()))
+                .thenReturn(1);
+        when(mRegisteredAidCache.isNdefRegistrationExist()).thenReturn(false);
+
+        mHostEmulationManager.onOffHostAidSelectedOrTransaction(
+                HostEmulationManager.NDEF_V1_AID, "eSE1");
+
+        assertTrue(mHostEmulationManager.mObserveModeEnabledByNDEF);
+    }
+
+    @Test
+    public void testOnOffHostAidSelected_ndefAid_scenario3_enableObserveMode() {
+        when(mPowerManager.isScreenOn()).thenReturn(true);
+        when(mScreenStateHelper.checkScreenState())
+                .thenReturn(ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
+        when(mKeyguardManager.isKeyguardLocked()).thenReturn(false);
+        when(mNfcAdapter.isObserveModeSupported()).thenReturn(true);
+        ContentResolver contentResolver = mock(ContentResolver.class);
+        when(mContext.getContentResolver()).thenReturn(contentResolver);
+        when(Settings.Secure.getString(
+                        any(), eq(HostEmulationManager.GESTURE_POLL_FRAME_SETTINGS_KEY)))
+                .thenReturn("true");
+        when(Settings.Secure.getInt(
+                        any(),
+                        eq(HostEmulationManager.TTX_CONFLICT_HANDLING_SETTINGS_KEY),
+                        anyInt()))
+                .thenReturn(1);
+        when(mRegisteredAidCache.isNdefRegistrationExist()).thenReturn(true);
+
+        mHostEmulationManager.onOffHostAidSelectedOrTransaction(
+                HostEmulationManager.NDEF_V2_AID, "eSE1");
+
+        assertTrue(mHostEmulationManager.mObserveModeEnabledByNDEF);
+        verify(mContext, atLeastOnce()).sendBroadcastAsUser(any(), eq(UserHandle.ALL));
+    }
+
+    @Test
+    public void testOnOffHostAidSelected_ndefAid_enablePollAOnly() {
+        when(mPowerManager.isScreenOn()).thenReturn(true);
+        when(mScreenStateHelper.checkScreenState())
+                .thenReturn(ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
+        when(mKeyguardManager.isKeyguardLocked()).thenReturn(false);
+        ContentResolver contentResolver = mock(ContentResolver.class);
+        when(mContext.getContentResolver()).thenReturn(contentResolver);
+        when(Settings.Secure.getString(
+                        any(), eq(HostEmulationManager.GESTURE_POLL_FRAME_SETTINGS_KEY)))
+                .thenReturn("true");
+        when(Settings.Secure.getInt(
+                        any(),
+                        eq(HostEmulationManager.TTX_CONFLICT_HANDLING_SETTINGS_KEY),
+                        anyInt()))
+                .thenReturn(1);
+        when(Settings.Secure.getInt(
+                        any(),
+                        eq(HostEmulationManager.NDEF_WORKAROUND_METHOD_SETTINGS_KEY),
+                        anyInt()))
+                .thenReturn(HostEmulationManager.NDEF_WORKAROUND_METHOD_POLL_A_ONLY);
+        when(mRegisteredAidCache.isNdefRegistrationExist()).thenReturn(false);
+
+        mHostEmulationManager.onOffHostAidSelectedOrTransaction(
+                HostEmulationManager.NDEF_V1_AID, "eSE1");
+
+        assertTrue(mHostEmulationManager.mPollAOnlyEnabledByNDEF);
+        assertFalse(mHostEmulationManager.mObserveModeEnabledByNDEF);
+    }
+
+    @Test
+    public void testDisableObserveModeAfterNoActivityRunnable_disablesObserveModeAndPollAOnly() {
+        mHostEmulationManager.mObserveModeEnabledByNDEF = true;
+        mHostEmulationManager.mPollAOnlyEnabledByNDEF = true;
+
+        mHostEmulationManager.mDisableObserveModeAfterNoActivityRunnable.run();
+
+        verify(mNfcService).setObserveMode(false);
+        verify(mNfcService).setPollAOnlyDuringNdefWorkaround(false);
+        assertFalse(mHostEmulationManager.mObserveModeEnabledByNDEF);
+        assertFalse(mHostEmulationManager.mPollAOnlyEnabledByNDEF);
+    }
+
+    @Test
+    public void testOnTagDisconnected_disablesObserveModeAndPollAOnly() {
+        mHostEmulationManager.mObserveModeEnabledByNDEF = true;
+        mHostEmulationManager.mPollAOnlyEnabledByNDEF = true;
+
+        mHostEmulationManager.onTagDisconnected();
+
+        verify(mNfcService).setObserveMode(false);
+        verify(mNfcService).setPollAOnlyDuringNdefWorkaround(false);
+        assertFalse(mHostEmulationManager.mObserveModeEnabledByNDEF);
+        assertFalse(mHostEmulationManager.mPollAOnlyEnabledByNDEF);
+    }
+
+    @Test
+    public void testOnHostEmulationData_lowercaseNdefAid_handledWithIgnoreCase() {
+        when(mPowerManager.isScreenOn()).thenReturn(true);
+        when(mScreenStateHelper.checkScreenState())
+                .thenReturn(ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
+        when(mKeyguardManager.isKeyguardLocked()).thenReturn(false);
+        when(mNfcAdapter.isObserveModeSupported()).thenReturn(true);
+        ContentResolver contentResolver = mock(ContentResolver.class);
+        when(mContext.getContentResolver()).thenReturn(contentResolver);
+        when(Settings.Secure.getString(
+                        any(), eq(HostEmulationManager.GESTURE_POLL_FRAME_SETTINGS_KEY)))
+                .thenReturn("true");
+        when(Settings.Secure.getInt(
+                        any(),
+                        eq(HostEmulationManager.TTX_CONFLICT_HANDLING_SETTINGS_KEY),
+                        anyInt()))
+                .thenReturn(1);
+        when(mRegisteredAidCache.isNdefRegistrationExist()).thenReturn(false);
+
+        mHostEmulationManager.mState.set(HostEmulationManager.STATE_W4_SELECT);
+        byte[] data = createSelectAidData("d2760000850100");
+        mHostEmulationManager.onHostEmulationData(data);
+
+        assertTrue(mHostEmulationManager.mObserveModeEnabledByNDEF);
+        verify(mNfcService).sendData(eq(HostEmulationManager.AID_NOT_FOUND));
+    }
+
+    @Test
+    public void testOnHostEmulationDeactivated_ndefObserveModeEnabled() {
+        mHostEmulationManager.mObserveModeEnabledByNDEF = true;
+        mHostEmulationManager.onHostEmulationDeactivated();
+        mTestableLooper.processAllMessages();
+
+        verify(mNfcService).setObserveMode(eq(true));
+
+        // When timeout expires, observe mode is disabled
+        mTestableLooper.moveTimeForward(HostEmulationManager.OBSERVE_MODE_MONITOR_TIMEOUT_MS);
+        mTestableLooper.processAllMessages();
+        verify(mNfcService).setObserveMode(eq(false));
+        assertFalse(mHostEmulationManager.mObserveModeEnabledByNDEF);
+    }
+
+    @Test
+    public void testOnHostEmulationDeactivated_ndefPollAOnlyEnabled() {
+        mHostEmulationManager.mPollAOnlyEnabledByNDEF = true;
+        mHostEmulationManager.onHostEmulationDeactivated();
+        mTestableLooper.processAllMessages();
+
+        verify(mNfcService).setPollAOnlyDuringNdefWorkaround(eq(true));
+
+        // When timeout expires, Poll A only is disabled
+        mTestableLooper.moveTimeForward(HostEmulationManager.OBSERVE_MODE_MONITOR_TIMEOUT_MS);
+        mTestableLooper.processAllMessages();
+        verify(mNfcService).setPollAOnlyDuringNdefWorkaround(eq(false));
+        assertFalse(mHostEmulationManager.mPollAOnlyEnabledByNDEF);
+    }
+
+    @Test
+    public void testOnTagDiscovered_cancelsDisableObserveModeRunnable() {
+        mHostEmulationManager.mObserveModeEnabledByNDEF = true;
+        mHostEmulationManager.onHostEmulationDeactivated();
+        mTestableLooper.processAllMessages();
+
+        verify(mNfcService).setObserveMode(eq(true));
+
+        // Tag discovered before timeout cancels the disable runnable
+        mHostEmulationManager.onTagDiscovered();
+
+        mTestableLooper.moveTimeForward(HostEmulationManager.OBSERVE_MODE_MONITOR_TIMEOUT_MS);
+        mTestableLooper.processAllMessages();
+
+        // Verify setObserveMode(false) was NOT called
+        verify(mNfcService, never()).setObserveMode(eq(false));
+    }
+
+    @Test
+    public void testOnPollingLoopDetected_dropsFramesDuringNdefWorkaround() {
+        mHostEmulationManager.mObserveModeEnabledByNDEF = true;
+        mHostEmulationManager.mState.set(HostEmulationManager.STATE_IDLE);
+
+        mHostEmulationManager.onPollingLoopDetected(List.of(mock(PollingFrame.class)));
+
+        assertEquals(HostEmulationManager.STATE_IDLE, mHostEmulationManager.getState());
+
+        mHostEmulationManager.mObserveModeEnabledByNDEF = false;
+        mHostEmulationManager.mPollAOnlyEnabledByNDEF = true;
+
+        mHostEmulationManager.onPollingLoopDetected(List.of(mock(PollingFrame.class)));
+
+        assertEquals(HostEmulationManager.STATE_IDLE, mHostEmulationManager.getState());
+    }
+
+    @Test
+    public void testOnHostEmulationData_ndefSelection_scenario3_conflictHandlingDisabled() {
+        when(mPowerManager.isScreenOn()).thenReturn(true);
+        when(mScreenStateHelper.checkScreenState())
+                .thenReturn(ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
+        when(mKeyguardManager.isKeyguardLocked()).thenReturn(false);
+        when(mNfcAdapter.isObserveModeSupported()).thenReturn(true);
+        ContentResolver contentResolver = mock(ContentResolver.class);
+        when(mContext.getContentResolver()).thenReturn(contentResolver);
+        when(Settings.Secure.getString(
+                        any(), eq(HostEmulationManager.GESTURE_POLL_FRAME_SETTINGS_KEY)))
+                .thenReturn("true");
+        // Conflict handling disabled
+        when(Settings.Secure.getInt(
+                        any(),
+                        eq(HostEmulationManager.TTX_CONFLICT_HANDLING_SETTINGS_KEY),
+                        anyInt()))
+                .thenReturn(0);
+        when(mRegisteredAidCache.isNdefRegistrationExist()).thenReturn(true);
+        when(mNfcService.getGestureLayerPackageName()).thenReturn("com.android.nfc.gesture");
+
+        ApduServiceInfo ndefService = mock(ApduServiceInfo.class);
+        when(ndefService.getComponent())
+                .thenReturn(new ComponentName("com.example.ndef", "com.example.ndef.Service"));
+        RegisteredAidCache.AidResolveInfo resolveInfo = mRegisteredAidCache.new AidResolveInfo();
+        resolveInfo.services = new ArrayList<>(List.of(ndefService));
+        when(mRegisteredAidCache.resolveAid(HostEmulationManager.NDEF_V1_AID))
+                .thenReturn(resolveInfo);
+
+        mHostEmulationManager.mState.set(HostEmulationManager.STATE_W4_SELECT);
+        byte[] data = createSelectAidData(HostEmulationManager.NDEF_V1_AID);
+        mHostEmulationManager.onHostEmulationData(data);
+
+        // NDEF workaround not enabled because conflict handling is disabled
+        assertFalse(mHostEmulationManager.mObserveModeEnabledByNDEF);
+        // But conflict broadcast is still sent to gesture layer
+        verify(mContext).sendBroadcast(any(Intent.class));
+    }
+
+    @Test
+    public void testOnHostEmulationData_ndefSelection_screenOff_returnsFalse() {
+        when(mPowerManager.isScreenOn()).thenReturn(false);
+        mHostEmulationManager.mState.set(HostEmulationManager.STATE_W4_SELECT);
+        byte[] data = createSelectAidData(HostEmulationManager.NDEF_V1_AID);
+        mHostEmulationManager.onHostEmulationData(data);
+
+        assertFalse(mHostEmulationManager.mObserveModeEnabledByNDEF);
+        assertFalse(mHostEmulationManager.mPollAOnlyEnabledByNDEF);
+    }
+
+    @Test
+    public void testOnHostEmulationData_ndefSelection_ttxDisabled_returnsFalse() {
+        when(mPowerManager.isScreenOn()).thenReturn(true);
+        when(mScreenStateHelper.checkScreenState())
+                .thenReturn(ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
+        when(mKeyguardManager.isKeyguardLocked()).thenReturn(false);
+        ContentResolver contentResolver = mock(ContentResolver.class);
+        when(mContext.getContentResolver()).thenReturn(contentResolver);
+        when(Settings.Secure.getString(
+                        any(), eq(HostEmulationManager.GESTURE_POLL_FRAME_SETTINGS_KEY)))
+                .thenReturn("false"); // TTX disabled
+
+        mHostEmulationManager.mState.set(HostEmulationManager.STATE_W4_SELECT);
+        byte[] data = createSelectAidData(HostEmulationManager.NDEF_V1_AID);
+        mHostEmulationManager.onHostEmulationData(data);
+
+        assertFalse(mHostEmulationManager.mObserveModeEnabledByNDEF);
+        assertFalse(mHostEmulationManager.mPollAOnlyEnabledByNDEF);
+    }
+
+    @Test
+    public void testOnOffHostAidSelected_noArgOverload() {
+        mHostEmulationManager.onOffHostAidSelectedOrTransaction();
+        verify(mContext).sendBroadcastAsUser(any(Intent.class), eq(UserHandle.ALL));
+    }
+
+    @Test
+    public void testSendNdefConflictBroadcast_gesturePackageNull() {
+        when(mPowerManager.isScreenOn()).thenReturn(true);
+        when(mScreenStateHelper.checkScreenState())
+                .thenReturn(ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
+        when(mKeyguardManager.isKeyguardLocked()).thenReturn(false);
+        when(mNfcAdapter.isObserveModeSupported()).thenReturn(true);
+        ContentResolver contentResolver = mock(ContentResolver.class);
+        when(mContext.getContentResolver()).thenReturn(contentResolver);
+        when(Settings.Secure.getString(
+                        any(), eq(HostEmulationManager.GESTURE_POLL_FRAME_SETTINGS_KEY)))
+                .thenReturn("true");
+        when(Settings.Secure.getInt(
+                        any(),
+                        eq(HostEmulationManager.TTX_CONFLICT_HANDLING_SETTINGS_KEY),
+                        anyInt()))
+                .thenReturn(1);
+        when(mRegisteredAidCache.isNdefRegistrationExist()).thenReturn(true);
+        when(mNfcService.getGestureLayerPackageName()).thenReturn(null);
+
+        mHostEmulationManager.onOffHostAidSelectedOrTransaction(
+                HostEmulationManager.NDEF_V1_AID, "eSE1");
+
+        assertTrue(mHostEmulationManager.mObserveModeEnabledByNDEF);
+        // sendBroadcast is not called when gesture package is null
+        verify(mContext, never()).sendBroadcast(any(Intent.class));
+    }
+
+    @Test
+    public void testEnableNdefWorkaroundLocked_observeModeNotSupported_doesNotEnable() {
+        when(mPowerManager.isScreenOn()).thenReturn(true);
+        when(mScreenStateHelper.checkScreenState())
+                .thenReturn(ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
+        when(mKeyguardManager.isKeyguardLocked()).thenReturn(false);
+        when(mNfcAdapter.isObserveModeSupported()).thenReturn(false);
+        ContentResolver contentResolver = mock(ContentResolver.class);
+        when(mContext.getContentResolver()).thenReturn(contentResolver);
+        when(Settings.Secure.getString(
+                        any(), eq(HostEmulationManager.GESTURE_POLL_FRAME_SETTINGS_KEY)))
+                .thenReturn("true");
+        when(Settings.Secure.getInt(
+                        any(),
+                        eq(HostEmulationManager.TTX_CONFLICT_HANDLING_SETTINGS_KEY),
+                        anyInt()))
+                .thenReturn(1);
+        when(Settings.Secure.getInt(
+                        any(),
+                        eq(HostEmulationManager.NDEF_WORKAROUND_METHOD_SETTINGS_KEY),
+                        anyInt()))
+                .thenReturn(HostEmulationManager.NDEF_WORKAROUND_METHOD_OBSERVE_MODE);
+        when(mRegisteredAidCache.isNdefRegistrationExist()).thenReturn(false);
+
+        mHostEmulationManager.onOffHostAidSelectedOrTransaction(
+                HostEmulationManager.NDEF_V1_AID, "eSE1");
+
+        assertFalse(mHostEmulationManager.mObserveModeEnabledByNDEF);
+        assertFalse(mHostEmulationManager.mPollAOnlyEnabledByNDEF);
+    }
+
+    @Test
+    public void testOnHostEmulationData_v2NdefAid() {
+        when(mPowerManager.isScreenOn()).thenReturn(true);
+        when(mScreenStateHelper.checkScreenState())
+                .thenReturn(ScreenStateHelper.SCREEN_STATE_ON_UNLOCKED);
+        when(mKeyguardManager.isKeyguardLocked()).thenReturn(false);
+        when(mNfcAdapter.isObserveModeSupported()).thenReturn(true);
+        ContentResolver contentResolver = mock(ContentResolver.class);
+        when(mContext.getContentResolver()).thenReturn(contentResolver);
+        when(Settings.Secure.getString(
+                        any(), eq(HostEmulationManager.GESTURE_POLL_FRAME_SETTINGS_KEY)))
+                .thenReturn("true");
+        when(Settings.Secure.getInt(
+                        any(),
+                        eq(HostEmulationManager.TTX_CONFLICT_HANDLING_SETTINGS_KEY),
+                        anyInt()))
+                .thenReturn(1);
+        when(mRegisteredAidCache.isNdefRegistrationExist()).thenReturn(false);
+
+        mHostEmulationManager.mState.set(HostEmulationManager.STATE_W4_SELECT);
+        byte[] data = createSelectAidData(HostEmulationManager.NDEF_V2_AID);
+        mHostEmulationManager.onHostEmulationData(data);
+
+        assertTrue(mHostEmulationManager.mObserveModeEnabledByNDEF);
+        verify(mNfcService).sendData(eq(HostEmulationManager.AID_NOT_FOUND));
+    }
+
+    @Test
+    public void testOnPollingLoopDetected_dropDuringActiveHceTransaction() {
+        IBinder binder = mock(IBinder.class);
+        when(mMessenger.getBinder()).thenReturn(binder);
+        mHostEmulationManager.mState.set(HostEmulationManager.STATE_XFER);
+        mHostEmulationManager.mActiveService = mMessenger;
+        mHostEmulationManager.mActiveServiceName = ANOTHER_WALLET_SERVICE;
+
+        String data = "filter";
+        PollingFrame frame =
+                new PollingFrame(
+                        PollingFrame.POLLING_LOOP_TYPE_UNKNOWN, data.getBytes(), 0, 0, false);
+
+        mHostEmulationManager.onPollingLoopDetected(List.of(frame));
+        mTestableLooper.processAllMessages();
+
+        assertEquals(HostEmulationManager.STATE_XFER, mHostEmulationManager.getState());
+        assertEquals(binder, mHostEmulationManager.getMessenger());
+        assertEquals(ANOTHER_WALLET_SERVICE, mHostEmulationManager.mActiveServiceName);
+        verify(mNfcService, never()).setObserveMode(anyBoolean());
     }
 
     private static byte[] createSelectAidData(String aid) {

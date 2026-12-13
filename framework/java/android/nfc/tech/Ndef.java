@@ -16,6 +16,9 @@
 
 package android.nfc.tech;
 
+import android.annotation.FlaggedApi;
+import android.annotation.Hide;
+import android.annotation.SuppressLint;
 import android.nfc.ErrorCodes;
 import android.nfc.FormatException;
 import android.nfc.INfcTag;
@@ -71,41 +74,71 @@ import java.io.IOException;
 public final class Ndef extends BasicTagTechnology {
     private static final String TAG = "NFC";
 
-    /** @hide */
+    @Hide
     public static final int NDEF_MODE_READ_ONLY = 1;
-    /** @hide */
+
+    @Hide
     public static final int NDEF_MODE_READ_WRITE = 2;
-    /** @hide */
+
+    @Hide
     public static final int NDEF_MODE_UNKNOWN = 3;
 
-    /** @hide */
+    /**
+     * Bundle key for the {@link NdefMessage} discovered on the tag.
+     *
+     * <p>This extra is stored in the {@link Bundle} returned by {@link Tag#getTechExtras(String)}
+     * for {@link TagTechnology#NDEF} technology.
+     *
+     * <p>The value associated with this key is an {@link android.nfc.NdefMessage}
+     * containing the NDEF message that was read from the tag at discovery time.
+     */
+    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q4_UPDATES)
+    @SuppressLint("ActionValue")
     public static final String EXTRA_NDEF_MSG = "ndefmsg";
 
-    /** @hide */
+    /**
+     * Extra containing the maximum NDEF message length in bytes.
+     */
+    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q4_UPDATES)
+    @SuppressLint("ActionValue")
     public static final String EXTRA_NDEF_MAXLENGTH = "ndefmaxlength";
 
-    /** @hide */
+    /**
+     * Extra containing the NDEF card state.
+     */
+    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q4_UPDATES)
+    @SuppressLint("ActionValue")
     public static final String EXTRA_NDEF_CARDSTATE = "ndefcardstate";
 
-    /** @hide */
+    /**
+     * Extra containing the NDEF tag type.
+     */
+    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q4_UPDATES)
+    @SuppressLint("ActionValue")
     public static final String EXTRA_NDEF_TYPE = "ndeftype";
 
-    /** @hide */
+    @Hide
     public static final int TYPE_OTHER = -1;
-    /** @hide */
+
+    @Hide
     public static final int TYPE_1 = 1;
-    /** @hide */
+
+    @Hide
     public static final int TYPE_2 = 2;
-    /** @hide */
+
+    @Hide
     public static final int TYPE_3 = 3;
-    /** @hide */
+
+    @Hide
     public static final int TYPE_4 = 4;
-    /** @hide */
+
+    @Hide
     public static final int TYPE_MIFARE_CLASSIC = 101;
-    /** @hide */
+
+    @Hide
     public static final int TYPE_ICODE_SLI = 102;
 
-    /** @hide */
+    @Hide
     public static final String UNKNOWN = "android.ndef.unknown";
 
     /** NFC Forum Tag Type 1 */
@@ -118,10 +151,11 @@ public final class Ndef extends BasicTagTechnology {
     public static final String NFC_FORUM_TYPE_4 = "org.nfcforum.ndef.type4";
     /** NDEF on MIFARE Classic */
     public static final String MIFARE_CLASSIC = "com.nxp.ndef.mifareclassic";
+
     /**
      * NDEF on iCODE SLI
-     * @hide
      */
+    @Hide
     public static final String ICODE_SLI = "com.nxp.ndef.icodesli";
 
     private final int mMaxNdefSize;
@@ -153,8 +187,8 @@ public final class Ndef extends BasicTagTechnology {
 
     /**
      * Internal constructor, to be used by NfcAdapter
-     * @hide
      */
+    @Hide
     public Ndef(Tag tag) throws RemoteException {
         super(tag, TagTechnology.NDEF);
         Bundle extras = tag.getTechExtras(TagTechnology.NDEF);

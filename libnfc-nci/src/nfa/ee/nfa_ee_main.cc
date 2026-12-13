@@ -81,7 +81,8 @@ const tNFA_EE_SM_ACT nfa_ee_actions[] = {
     nfa_ee_discv_timeout,           /* NFA_EE_DISCV_TIMEOUT_EVT     */
     nfa_ee_lmrt_to_nfcc,            /* NFA_EE_CFG_TO_NFCC_EVT       */
     nfa_ee_nci_nfcee_status_ntf,    /*NFA_EE_NCI_NFCEE_STATUS_NTF_EVT*/
-    nfa_ee_pwr_and_link_ctrl_rsp    /* NFA_EE_PWR_CONTROL_EVT */
+    nfa_ee_pwr_and_link_ctrl_rsp,   /* NFA_EE_PWR_CONTROL_EVT */
+    nfa_ee_add_nfcee                /* NFA_EE_API_ADD_EE_EVT */
 };
 
 /*******************************************************************************
@@ -123,7 +124,7 @@ void nfa_ee_init(void) {
 **
 *******************************************************************************/
 void nfa_ee_sys_enable(void) {
-  LOG(VERBOSE) << StringPrintf("%s", __func__);
+  LOG(VERBOSE) << __func__;
 
   nfa_ee_cb.route_block_control = 0x00;
 
@@ -137,7 +138,7 @@ void nfa_ee_sys_enable(void) {
   }
 
   int xx;
-  int max_aid_cfg_length = nfa_ee_find_max_aid_cfg_len();
+  int max_aid_cfg_length = NFA_EE_MAX_AID_CFG_LEN;
   int max_aid_entries = max_aid_cfg_length / NFA_MIN_AID_LEN + 1;
 
   LOG(DEBUG) << StringPrintf(
@@ -763,8 +764,9 @@ bool nfa_ee_evt_hdlr(NFC_HDR* p_msg) {
   } else {
     /* If the event is not handled, free the data packet. */
     /* FIXME: Is it really always tNFA_EE_NCI_CONN? */
-    if (p_msg->event == NFA_EE_NCI_DATA_EVT)
-      GKI_freebuf(p_evt_data->conn.p_data);
+    if (p_msg->event == NFA_EE_NCI_DATA_EVT && p_evt_data->conn.p_data &&
+        p_evt_data->conn.p_data->data.p_data)
+      GKI_freebuf(p_evt_data->conn.p_data->data.p_data);
   }
 
   return true;

@@ -18,7 +18,6 @@
         <!-- START VENDOR CUSTOMIZATION -->
         <policy type="product|system|vendor">
           <!-- Params from config.xml that can be overlaid -->
-            <item name="enable_nfc_url_open_dialog" type="bool" />
             <item name="enable_auto_play" type="bool" />
             <item name="enable_notify_dispatch_failed" type="bool" />
             <item name="enable_notify_read_failed" type="bool" />
@@ -62,7 +61,6 @@
             <!-- Secure NFC default value-->
             <item name="secure_nfc_default" type="bool"/>
             <item name="tag_intent_blocked_app_list" type="array" />
-            <item name="check_display_state_for_screen_state" type="bool" />
             <item name="enable_euicc_support" type="bool" />
             <item name="indicate_user_activity_for_hce" type="bool" />
             <item name="max_pause_polling_time_out_ms" type="integer" />
@@ -78,6 +76,8 @@
             <item name="separate_offhost_felica_routing" type="bool" />
             <item name="telephony_subscription_routing_enabled" type="bool" />
             <item name="launch_oem_app_chooser" type="bool" />
+            <item name="light_weight_external_sim_discovery" type="bool" />
+            <item name="payment_aid_list" type="array" />
           <!-- Params from config.xml that can be overlaid -->
 
           <!-- Params from strings.xml that can be overlaid -->
@@ -92,6 +92,11 @@
           <!-- Params from drawable/ that can be overlaid -->
           <item type="drawable" name="nfc_icon" />
           <!-- Params from drawable/ that can be overlaid -->
+
+          <!-- Params from raw/ that can be overlaid -->
+          <item type="raw" name="end" />
+          <item type="raw" name="error" />
+          <!-- Params from raw/ that can be overlaid -->
 
           <!-- Params from layout/ that can be overlaid -->
           <!-- Params from layout/ that can be overlaid -->

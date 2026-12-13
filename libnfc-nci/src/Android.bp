@@ -26,6 +26,7 @@ cc_library {
         "libutils",
         "libbinder_ndk",
         "libstatssocket",
+        "libstatspull",
         "server_configurable_flags",
         "libaconfig_storage_read_api_cc",
         "libpower",
@@ -149,9 +150,6 @@ cc_defaults {
             "alisher@google.com",
         ],
     },
-    visibility: [
-        "//vendor:__subpackages__",
-    ],
 }
 
 cc_library {
@@ -162,6 +160,11 @@ cc_library {
     export_generated_headers: ["statslog_nfc.h"],
     shared_libs: [
         "libstatssocket",
+        "libstatspull",
+    ],
+    export_shared_lib_headers: [
+        "libstatssocket",
+        "libstatspull",
     ],
     target: {
         host: {
@@ -312,6 +315,8 @@ cc_fuzz {
     cflags: [
         "-DDYN_ALLOC=1",
         "-DNFC_INTEGRATION_FUZZER",
+        // Bulk-suppressed; see b/477268523 for details
+        "-Wno-nontrivial-memcall",
     ],
     local_include_dirs: [
         "fuzzers/integration",

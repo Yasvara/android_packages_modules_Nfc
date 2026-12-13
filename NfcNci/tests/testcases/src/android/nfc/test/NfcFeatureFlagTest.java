@@ -29,7 +29,6 @@ import android.content.res.Resources;
 import android.nfc.NfcAdapter;
 import android.os.SystemProperties;
 import android.text.TextUtils;
-import android.util.Log;
 
 import androidx.test.InstrumentationRegistry;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -49,27 +48,28 @@ public final class NfcFeatureFlagTest {
     private Context mContext;
     private NfcAdapter mNfcAdapter;
     private boolean mNfcSupported;
+    private boolean mNfcReaderModeSupported;
 
     @Before
     public void setUp() {
         mContext = InstrumentationRegistry.getTargetContext();
         PackageManager pm = mContext.getPackageManager();
-        if (!pm.hasSystemFeature(PackageManager.FEATURE_NFC_ANY)) {
-            mNfcSupported = false;
-            return;
-        }
-        mNfcSupported = true;
+
+        mNfcSupported = pm.hasSystemFeature(PackageManager.FEATURE_NFC_ANY);
+        if (!mNfcSupported) return;
+        mNfcReaderModeSupported = pm.hasSystemFeature(PackageManager.FEATURE_NFC);
+
         mNfcAdapter = NfcAdapter.getDefaultAdapter(mContext);
         Assert.assertNotNull(mNfcAdapter);
     }
 
     @After
-    public void tearDown() throws Exception {
-    }
+    public void tearDown() throws Exception {}
 
     private String getNfcApkPkgName() throws Exception {
         // Check if "com.google.android.nfc" or "com.android.nfc" is installed on the device.
-        return mContext.getPackageManager()
+        return mContext
+                .getPackageManager()
                 .getInstalledPackages(PackageInfoFlags.of(MATCH_ALL))
                 .stream()
                 .filter(p -> p.packageName.equals("com.google.android.nfc"))
@@ -79,23 +79,23 @@ public final class NfcFeatureFlagTest {
     }
 
     private boolean getNfcResourceBooleanByName(String name) throws Exception {
-        Resources resources = mContext.getPackageManager().getResourcesForApplication(
-            getNfcApkPkgName());
+        Resources resources =
+                mContext.getPackageManager().getResourcesForApplication(getNfcApkPkgName());
         int arrayId = resources.getIdentifier(name, "bool", getNfcApkPkgName());
         if (arrayId == 0) {
-            throw new Resources.NotFoundException("Resource array '" + name
-                    + "' not found in package " + getNfcApkPkgName());
+            throw new Resources.NotFoundException(
+                    "Resource array '" + name + "' not found in package " + getNfcApkPkgName());
         }
         return resources.getBoolean(arrayId);
     }
 
     private String[] getNfcResourceStringArrayByName(String name) throws Exception {
-        Resources resources = mContext.getPackageManager().getResourcesForApplication(
-            getNfcApkPkgName());
+        Resources resources =
+                mContext.getPackageManager().getResourcesForApplication(getNfcApkPkgName());
         int arrayId = resources.getIdentifier(name, "array", getNfcApkPkgName());
         if (arrayId == 0) {
-            throw new Resources.NotFoundException("Resource array '" + name
-                    + "' not found in package " + getNfcApkPkgName());
+            throw new Resources.NotFoundException(
+                    "Resource array '" + name + "' not found in package " + getNfcApkPkgName());
         }
         return resources.getStringArray(arrayId);
     }
@@ -120,18 +120,24 @@ public final class NfcFeatureFlagTest {
     @Test
     public void testIsControllerAlwaysOnSupported() throws Exception {
         if (!mNfcSupported) return;
-        InstrumentationRegistry.getInstrumentation().getUiAutomation()
+        InstrumentationRegistry.getInstrumentation()
+                .getUiAutomation()
                 .adoptShellPermissionIdentity();
         assertThat(getNfcResourceBooleanByName("nfcc_always_on_allowed"))
                 .isEqualTo(mNfcAdapter.isControllerAlwaysOnSupported());
-        InstrumentationRegistry.getInstrumentation().getUiAutomation()
+        InstrumentationRegistry.getInstrumentation()
+                .getUiAutomation()
                 .dropShellPermissionIdentity();
     }
 
     @Test
     public void testIsTagIntentAppPreferenceSupported() throws Exception {
         if (!mNfcSupported) return;
-        assertThat(getNfcResourceBooleanByName("tag_intent_app_pref_supported"))
-                .isEqualTo(mNfcAdapter.isTagIntentAppPreferenceSupported());
+        if (mNfcReaderModeSupported) {
+            assertThat(getNfcResourceBooleanByName("tag_intent_app_pref_supported"))
+                    .isEqualTo(mNfcAdapter.isTagIntentAppPreferenceSupported());
+        } else {
+            assertFalse(mNfcAdapter.isTagIntentAppPreferenceSupported());
+        }
     }
 }

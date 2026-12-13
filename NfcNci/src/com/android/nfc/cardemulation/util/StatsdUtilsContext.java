@@ -16,18 +16,14 @@
 
 package com.android.nfc.cardemulation.util;
 
-import android.annotation.FlaggedApi;
 import android.annotation.Nullable;
-import com.android.nfc.flags.Flags;
 
 /** Shared context for all instances of StatsdUtils. */
-@FlaggedApi(Flags.FLAG_STATSD_CE_EVENTS_FLAG)
 public class StatsdUtilsContext {
     public static final String TAG = "StatsdUtilsContext";
 
     /** The trigger source of the next observe mode state change, if known */
-    @Nullable
-    private Integer mObserveModeTriggerSource = null;
+    @Nullable private Integer mObserveModeTriggerSource = null;
 
     public StatsdUtilsContext() {}
 

@@ -16,8 +16,8 @@
 
 package android.nfc.cts;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.junit.Assume.assumeTrue;
 
@@ -26,7 +26,6 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.nfc.NfcAdapter;
 import android.nfc.cardemulation.CardEmulation;
-import android.platform.test.annotations.RequiresFlagsDisabled;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
@@ -85,121 +84,20 @@ public class NfcPreferredPaymentTest {
 
     /** Tests getAidsForPreferredPaymentService API */
     @Test
-    @RequiresFlagsDisabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
-    public void testAidsForPreferredPaymentService() {
-        DefaultPaymentProviderTestUtils.runWithDefaultPaymentService(mContext, CtsNfcTestService,
-                mDescription, () -> {
-                    try {
-                        List<String> aids = mCardEmulation.getAidsForPreferredPaymentService();
-                        for (String aid :aids) {
-                            Log.i(mTag, "AidsForPreferredPaymentService: " + aid);
-                        }
-
-                        assertTrue("Retrieve incorrect preferred payment aid list",
-                                mAids.equals(aids));
-                    } catch (Exception e) {
-                        fail("Unexpected Exception " + e);
-                    }
-                });
-    }
-
-    /** Tests getRouteDestinationForPreferredPaymentService API */
-    @Test
-    @RequiresFlagsDisabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
-    public void testRouteDestinationForPreferredPaymentService() {
-        DefaultPaymentProviderTestUtils.runWithDefaultPaymentService(mContext, CtsNfcTestService,
-                mDescription, () -> {
-                    try {
-                        String routeDestination =
-                                mCardEmulation.getRouteDestinationForPreferredPaymentService();
-                        Log.i(mTag,
-                                "RouteDestinationForPreferredPaymentService: "
-                                        + routeDestination);
-
-                        assertTrue("Retrieve incorrect preferred payment route destination",
-                                routeDestination.equals(mRouteDestination));
-                    } catch (Exception e) {
-                        fail("Unexpected Exception " + e);
-                    }
-                });
-    }
-
-    /** Tests getDescriptionForPreferredPaymentService API */
-    @Test
-    @RequiresFlagsDisabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
-    public void testDescriptionForPreferredPaymentService() {
-        DefaultPaymentProviderTestUtils.runWithDefaultPaymentService(mContext, CtsNfcTestService,
-                mDescription, () -> {
-                    try {
-                        CharSequence description =
-                                mCardEmulation.getDescriptionForPreferredPaymentService();
-                        Log.i(mTag,
-                                "DescriptionForPreferredPaymentService: "
-                                        + description.toString());
-
-                        assertTrue("Retrieve incorrect preferred payment description",
-                                description.toString().equals(mDescription.toString()));
-                    } catch (Exception e) {
-                        fail("Unexpected Exception " + e);
-                    }
-                });
-    }
-
-    /** Tests getSelectionModeForCategory API
-     *  CardEmulation.CATEGORY_PAYMENT */
-    @Test
-    @RequiresFlagsDisabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
-    public void testGetSelectionModeForCategoryPayment() {
-        DefaultPaymentProviderTestUtils.runWithDefaultPaymentService(mContext, CtsNfcTestService,
-                mDescription, () -> {
-                    try {
-                        int mode = mCardEmulation.getSelectionModeForCategory(
-                                CardEmulation.CATEGORY_PAYMENT);
-                        Log.i(mTag, "getSelectionModeForCategory for Payment: " + mode);
-
-                        assertTrue("Retrieve incorrect SelectionMode for Payment",
-                                CardEmulation.SELECTION_MODE_PREFER_DEFAULT == mode);
-                    } catch (Exception e) {
-                        fail("Unexpected Exception " + e);
-                    }
-                });
-    }
-
-    /** Tests getSelectionModeForCategory API
-     *  CardEmulation.CATEGORY_OTHER */
-
-    @Test
-    @RequiresFlagsDisabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
-    public void testGetSelectionModeForCategoryOther() {
-        DefaultPaymentProviderTestUtils.runWithDefaultPaymentService(mContext, CtsNfcTestService,
-                mDescription, () -> {
-                    try {
-                        int mode = mCardEmulation.getSelectionModeForCategory(
-                                CardEmulation.CATEGORY_OTHER);
-                        Log.i(mTag, "getSelectionModeForCategory for Other: " + mode);
-
-                        assertTrue("Retrieve incorrect SelectionMode for Other",
-                                CardEmulation.SELECTION_MODE_ASK_IF_CONFLICT == mode);
-                    } catch (Exception e) {
-                        fail("Unexpected Exception " + e);
-                    }
-                });
-    }
-
-    /** Tests getAidsForPreferredPaymentService API */
-    @Test
     @RequiresFlagsEnabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
     public void testAidsForPreferredPaymentService_walletRoleEnabled() {
         WalletRoleTestUtils.runWithRole(mContext, WalletRoleTestUtils.WALLET_HOLDER_PACKAGE_NAME,
                 () -> {
                     try {
                         List<String> aids = mCardEmulation.getAidsForPreferredPaymentService();
-                        for (String aid :aids) {
-                            Log.i(mTag, "AidsForPreferredPaymentService: " + aid);
+                        if (aids != null) {
+                            for (String aid :aids) {
+                                Log.i(mTag, "AidsForPreferredPaymentService: " + aid);
+                            }
                         }
 
-                        assertTrue("Retrieve incorrect preferred payment aid list",
-                                WalletRoleTestUtils.WALLET_HOLDER_AIDS.equals(aids));
+                        assertEquals("Retrieve incorrect preferred payment aid list",
+                                WalletRoleTestUtils.WALLET_HOLDER_AIDS, aids);
                     } catch (Exception e) {
                         fail("Unexpected Exception " + e);
                     }
@@ -219,8 +117,8 @@ public class NfcPreferredPaymentTest {
                         Log.i(mTag, "RouteDestinationForPreferredPaymentService: "
                                 + routeDestination);
 
-                        assertTrue("Retrieve incorrect preferred payment route destination",
-                                routeDestination.equals(mRouteDestination));
+                        assertEquals("Retrieve incorrect preferred payment route destination",
+                                mRouteDestination, routeDestination);
                     } catch (Exception e) {
                         fail("Unexpected Exception " + e);
                     }
@@ -239,8 +137,9 @@ public class NfcPreferredPaymentTest {
                         Log.i(mTag, "DescriptionForPreferredPaymentService: "
                                 + description.toString());
 
-                        assertTrue("Retrieve incorrect preferred payment description",
-                                description.toString().equals(mDescription.toString()));
+                        assertEquals("Retrieve incorrect preferred payment description",
+                                mDescription.toString(),
+                                description == null ? null : description.toString());
                     } catch (Exception e) {
                         fail("Unexpected Exception " + e);
                     }
@@ -259,8 +158,8 @@ public class NfcPreferredPaymentTest {
                                 .getSelectionModeForCategory(CardEmulation.CATEGORY_PAYMENT);
                         Log.i(mTag, "getSelectionModeForCategory for Payment: " + mode);
 
-                        assertTrue("Retrieve incorrect SelectionMode for Payment",
-                                CardEmulation.SELECTION_MODE_PREFER_DEFAULT == mode);
+                        assertEquals("Retrieve incorrect SelectionMode for Payment",
+                                CardEmulation.SELECTION_MODE_PREFER_DEFAULT, mode);
                     } catch (Exception e) {
                         fail("Unexpected Exception " + e);
                     }
@@ -279,8 +178,8 @@ public class NfcPreferredPaymentTest {
                                 .getSelectionModeForCategory(CardEmulation.CATEGORY_OTHER);
                         Log.i(mTag, "getSelectionModeForCategory for Other: " + mode);
 
-                        assertTrue("Retrieve incorrect SelectionMode for Other",
-                                CardEmulation.SELECTION_MODE_ASK_IF_CONFLICT == mode);
+                        assertEquals("Retrieve incorrect SelectionMode for Other",
+                                CardEmulation.SELECTION_MODE_ASK_IF_CONFLICT, mode);
                     } catch (Exception e) {
                         fail("Unexpected Exception " + e);
                     }

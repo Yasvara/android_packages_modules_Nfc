@@ -34,6 +34,7 @@ import static org.mockito.Mockito.when;
 
 import android.app.ActivityManager;
 import android.content.ComponentName;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.res.Resources;
@@ -45,6 +46,7 @@ import android.nfc.cardemulation.CardEmulation;
 import android.os.RemoteException;
 import android.os.UserHandle;
 import android.os.UserManager;
+import android.provider.Settings;
 import android.util.proto.ProtoOutputStream;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -123,22 +125,18 @@ public class RegisteredAidCacheTest {
     private static final int USER_ID = 0;
     private static final UserHandle USER_HANDLE = UserHandle.of(USER_ID);
     RegisteredAidCache mRegisteredAidCache;
-    @Mock
-    private Context mContext;
-    @Mock
-    private Resources mResources;
-    @Mock
-    private WalletRoleObserver mWalletRoleObserver;
-    @Mock
-    private AidRoutingManager mAidRoutingManager;
-    @Mock
-    private UserManager mUserManager;
-    @Mock
-    private PackageManager mPackageManager;
-    @Mock
-    private NfcService mNfcService;
+    @Mock private Context mContext;
+    @Mock private ContentResolver mContentResolver;
+    @Mock private Resources mResources;
+    @Mock private WalletRoleObserver mWalletRoleObserver;
+    @Mock private AidRoutingManager mAidRoutingManager;
+    @Mock private UserManager mUserManager;
+    @Mock private PackageManager mPackageManager;
+    @Mock private NfcService mNfcService;
+
     @Captor
     private ArgumentCaptor<HashMap<String, AidRoutingManager.AidEntry>> mRoutingEntryMapCaptor;
+
     private MockitoSession mStaticMockSession;
 
     private static ApduServiceInfo createServiceInfoForAidRouting(
@@ -150,7 +148,8 @@ public class RegisteredAidCacheTest {
             boolean requiresScreenOn,
             int uid,
             boolean isCategoryOtherServiceEnabled) {
-        return createServiceInfoForAidRouting(componentName,
+        return createServiceInfoForAidRouting(
+                componentName,
                 onHost,
                 aids,
                 categories,
@@ -197,6 +196,7 @@ public class RegisteredAidCacheTest {
                         .mockStatic(com.android.nfc.module.nonexported.flags.Flags.class)
                         .mockStatic(NfcService.class)
                         .mockStatic(Flags.class)
+                        .mockStatic(Settings.Secure.class)
                         .strictness(Strictness.LENIENT)
                         .initMocks(this)
                         .startMocking();
@@ -207,6 +207,7 @@ public class RegisteredAidCacheTest {
         when(mContext.createContextAsUser(any(), anyInt())).thenReturn(mContext);
         when(mContext.getSystemService(eq(UserManager.class))).thenReturn(mUserManager);
         when(mContext.getPackageManager()).thenReturn(mPackageManager);
+        when(mContext.getContentResolver()).thenReturn(mContentResolver);
         when(mContext.getResources()).thenReturn(mResources);
         when(mResources.getBoolean(R.bool.telephony_subscription_routing_enabled)).thenReturn(true);
     }
@@ -370,8 +371,8 @@ public class RegisteredAidCacheTest {
         assertEquals(NON_PAYMENT_SERVICE, nonPaymentResolveInfo.defaultService.getComponent());
         assertEquals(1, nonPaymentResolveInfo.services.size());
         assertEquals(CardEmulation.CATEGORY_OTHER, nonPaymentResolveInfo.category);
-        verify(mAidRoutingManager).configureRouting(mRoutingEntryMapCaptor.capture(), eq(false),
-                eq(false));
+        verify(mAidRoutingManager)
+                .configureRouting(mRoutingEntryMapCaptor.capture(), eq(false), eq(false));
         HashMap<String, AidRoutingManager.AidEntry> routingEntries =
                 mRoutingEntryMapCaptor.getValue();
         assertTrue(routingEntries.containsKey(PAYMENT_AID_1));
@@ -390,37 +391,42 @@ public class RegisteredAidCacheTest {
         supportPrefixAndSubset(false);
         when(Flags.nfcAssociatedRoleServices()).thenReturn(true);
         when(mPackageManager.getProperty(
-                eq(CardEmulation.PROPERTY_ALLOW_SHARED_ROLE_PRIORITY),
-                eq(WALLET_HOLDER_PACKAGE_NAME)))
-                .thenReturn(new PackageManager.Property(
-                        CardEmulation.PROPERTY_ALLOW_SHARED_ROLE_PRIORITY,
-                        true, WALLET_HOLDER_PACKAGE_NAME, null));
+                        eq(CardEmulation.PROPERTY_ALLOW_SHARED_ROLE_PRIORITY),
+                        eq(WALLET_HOLDER_PACKAGE_NAME)))
+                .thenReturn(
+                        new PackageManager.Property(
+                                CardEmulation.PROPERTY_ALLOW_SHARED_ROLE_PRIORITY,
+                                true,
+                                WALLET_HOLDER_PACKAGE_NAME,
+                                null));
 
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         mRegisteredAidCache.mNfcEnabled = true;
 
         List<ApduServiceInfo> apduServiceInfos = new ArrayList<>();
-        apduServiceInfos.add(createServiceInfoForAidRouting(
-                WALLET_PAYMENT_SERVICE,
-                true,
-                List.of(PAYMENT_AID_1),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false,
-                true,
-                USER_ID,
-                true,
-                true));
-        apduServiceInfos.add(createServiceInfoForAidRouting(
-                PAYMENT_SERVICE,
-                true,
-                List.of(PAYMENT_AID_2),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false,
-                true,
-                USER_ID,
-                true,
-                true));
+        apduServiceInfos.add(
+                createServiceInfoForAidRouting(
+                        WALLET_PAYMENT_SERVICE,
+                        true,
+                        List.of(PAYMENT_AID_1),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        true,
+                        USER_ID,
+                        true,
+                        true));
+        apduServiceInfos.add(
+                createServiceInfoForAidRouting(
+                        PAYMENT_SERVICE,
+                        true,
+                        List.of(PAYMENT_AID_2),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        true,
+                        USER_ID,
+                        true,
+                        true));
 
         mRegisteredAidCache.generateUserApduServiceInfoLocked(USER_ID, apduServiceInfos);
         mRegisteredAidCache.generateServiceMapLocked(apduServiceInfos);
@@ -429,18 +435,20 @@ public class RegisteredAidCacheTest {
         mRegisteredAidCache.mAssociatedRoleServices = new HashSet<>(apduServiceInfos);
         mRegisteredAidCache.generateAidCacheLocked();
 
-        RegisteredAidCache.AidResolveInfo paymentResolveInfo
-                = mRegisteredAidCache.resolveAid(PAYMENT_AID_2);
+        RegisteredAidCache.AidResolveInfo paymentResolveInfo =
+                mRegisteredAidCache.resolveAid(PAYMENT_AID_2);
 
         assertNotNull(paymentResolveInfo.defaultService);
         assertEquals(PAYMENT_SERVICE, paymentResolveInfo.defaultService.getComponent());
         assertEquals(CardEmulation.CATEGORY_PAYMENT, paymentResolveInfo.category);
         assertEquals(1, paymentResolveInfo.services.size());
 
-        assertTrue(mRegisteredAidCache.isPreferredServicePackageNameForUser(
-                WALLET_HOLDER_PACKAGE_NAME, USER_ID));
-        assertTrue(mRegisteredAidCache.isPreferredServicePackageNameForUser(
-                WALLET_HOLDER_2_PACKAGE_NAME, USER_ID));
+        assertTrue(
+                mRegisteredAidCache.isPreferredServicePackageNameForUser(
+                        WALLET_HOLDER_PACKAGE_NAME, USER_ID));
+        assertTrue(
+                mRegisteredAidCache.isPreferredServicePackageNameForUser(
+                        WALLET_HOLDER_2_PACKAGE_NAME, USER_ID));
     }
 
     @Test
@@ -668,8 +676,8 @@ public class RegisteredAidCacheTest {
         assertEquals(
                 PAYMENT_SERVICE,
                 mRegisteredAidCache.mAidServices.get(PAYMENT_AID_1).get(1).service.getComponent());
-        verify(mAidRoutingManager).configureRouting(mRoutingEntryMapCaptor.capture(), eq(false),
-                eq(false));
+        verify(mAidRoutingManager)
+                .configureRouting(mRoutingEntryMapCaptor.capture(), eq(false), eq(false));
         HashMap<String, AidRoutingManager.AidEntry> routingEntries =
                 mRoutingEntryMapCaptor.getValue();
         assertTrue(routingEntries.containsKey(NON_PAYMENT_AID_1));
@@ -723,8 +731,8 @@ public class RegisteredAidCacheTest {
 
         verify(mAidRoutingManager).supportsAidPrefixRouting();
         verify(mAidRoutingManager).supportsAidSubsetRouting();
-        verify(mAidRoutingManager).configureRouting(mRoutingEntryMapCaptor.capture(), eq(true),
-                eq(false));
+        verify(mAidRoutingManager)
+                .configureRouting(mRoutingEntryMapCaptor.capture(), eq(true), eq(false));
         assertFalse(mRegisteredAidCache.isRequiresScreenOnServiceExist());
     }
 
@@ -865,13 +873,13 @@ public class RegisteredAidCacheTest {
     @Test
     public void testIsDefaultServiceForAidWithDefaultService()
             throws NoSuchFieldException, IllegalAccessException {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         List<ApduServiceInfo> services = new ArrayList<>();
         ApduServiceInfo apduServiceInfo = mock(ApduServiceInfo.class);
         services.add(apduServiceInfo);
-        RegisteredAidCache.AidResolveInfo aidResolveInfo = mock(
-                RegisteredAidCache.AidResolveInfo.class);
+        RegisteredAidCache.AidResolveInfo aidResolveInfo =
+                mock(RegisteredAidCache.AidResolveInfo.class);
         TreeMap<String, RegisteredAidCache.AidResolveInfo> mAidCache = new TreeMap<>();
         mAidCache.put(PAYMENT_AID_1, aidResolveInfo);
         when(mAidRoutingManager.supportsAidPrefixRouting()).thenReturn(false);
@@ -883,21 +891,20 @@ public class RegisteredAidCacheTest {
         aidResolveInfo.defaultService = apduServiceInfo;
         when(apduServiceInfo.getComponent()).thenReturn(PAYMENT_SERVICE);
 
-        assertTrue(
-                mRegisteredAidCache.isDefaultServiceForAid(1, PAYMENT_SERVICE, PAYMENT_AID_1));
+        assertTrue(mRegisteredAidCache.isDefaultServiceForAid(1, PAYMENT_SERVICE, PAYMENT_AID_1));
         verify(apduServiceInfo).getComponent();
     }
 
     @Test
     public void testIsDefaultServiceForAidWithSingleService()
             throws NoSuchFieldException, IllegalAccessException {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         List<ApduServiceInfo> services = new ArrayList<>();
         ApduServiceInfo apduServiceInfo = mock(ApduServiceInfo.class);
         services.add(apduServiceInfo);
-        RegisteredAidCache.AidResolveInfo aidResolveInfo = mock(
-                RegisteredAidCache.AidResolveInfo.class);
+        RegisteredAidCache.AidResolveInfo aidResolveInfo =
+                mock(RegisteredAidCache.AidResolveInfo.class);
         TreeMap<String, RegisteredAidCache.AidResolveInfo> mAidCache = new TreeMap<>();
         mAidCache.put(PAYMENT_AID_1, aidResolveInfo);
         when(mAidRoutingManager.supportsAidPrefixRouting()).thenReturn(false);
@@ -909,23 +916,22 @@ public class RegisteredAidCacheTest {
         aidResolveInfo.defaultService = null;
         when(apduServiceInfo.getComponent()).thenReturn(PAYMENT_SERVICE);
 
-        assertTrue(
-                mRegisteredAidCache.isDefaultServiceForAid(1, PAYMENT_SERVICE, PAYMENT_AID_1));
+        assertTrue(mRegisteredAidCache.isDefaultServiceForAid(1, PAYMENT_SERVICE, PAYMENT_AID_1));
         verify(apduServiceInfo).getComponent();
     }
 
     @Test
     public void testIsDefaultServiceForAidWithMultipleService()
             throws NoSuchFieldException, IllegalAccessException {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         List<ApduServiceInfo> services = new ArrayList<>();
         ApduServiceInfo apduServiceInfo = mock(ApduServiceInfo.class);
         ApduServiceInfo secondApduServiceInfo = mock(ApduServiceInfo.class);
         services.add(apduServiceInfo);
         services.add(secondApduServiceInfo);
-        RegisteredAidCache.AidResolveInfo aidResolveInfo = mock(
-                RegisteredAidCache.AidResolveInfo.class);
+        RegisteredAidCache.AidResolveInfo aidResolveInfo =
+                mock(RegisteredAidCache.AidResolveInfo.class);
         TreeMap<String, RegisteredAidCache.AidResolveInfo> mAidCache = new TreeMap<>();
         mAidCache.put(PAYMENT_AID_1, aidResolveInfo);
         when(mAidRoutingManager.supportsAidPrefixRouting()).thenReturn(false);
@@ -937,19 +943,18 @@ public class RegisteredAidCacheTest {
         aidResolveInfo.defaultService = null;
         when(apduServiceInfo.getComponent()).thenReturn(PAYMENT_SERVICE);
 
-        assertFalse(
-                mRegisteredAidCache.isDefaultServiceForAid(1, PAYMENT_SERVICE, PAYMENT_AID_1));
+        assertFalse(mRegisteredAidCache.isDefaultServiceForAid(1, PAYMENT_SERVICE, PAYMENT_AID_1));
         verify(apduServiceInfo, never()).getComponent();
     }
 
     @Test
     public void testIsDefaultServiceForAid() throws NoSuchFieldException, IllegalAccessException {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         when(mAidRoutingManager.supportsAidPrefixRouting()).thenReturn(false);
         when(mAidRoutingManager.supportsAidSubsetRouting()).thenReturn(false);
-        RegisteredAidCache.AidResolveInfo aidResolveInfo = mock(
-                RegisteredAidCache.AidResolveInfo.class);
+        RegisteredAidCache.AidResolveInfo aidResolveInfo =
+                mock(RegisteredAidCache.AidResolveInfo.class);
         TreeMap<String, RegisteredAidCache.AidResolveInfo> mAidCache = new TreeMap<>();
         mAidCache.put("aidResolveInfo", aidResolveInfo);
         Field field = RegisteredAidCache.class.getDeclaredField("mAidCache");
@@ -962,13 +967,13 @@ public class RegisteredAidCacheTest {
 
     @Test
     public void testDumpEntry() {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
-        RegisteredAidCache.AidResolveInfo aidResolveInfo = mock(
-                RegisteredAidCache.AidResolveInfo.class);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
+        RegisteredAidCache.AidResolveInfo aidResolveInfo =
+                mock(RegisteredAidCache.AidResolveInfo.class);
         ApduServiceInfo defaultServiceInfo = mock(ApduServiceInfo.class);
-        Map.Entry<String, RegisteredAidCache.AidResolveInfo> map = new AbstractMap.SimpleEntry<>(
-                PAYMENT_AID_1, aidResolveInfo);
+        Map.Entry<String, RegisteredAidCache.AidResolveInfo> map =
+                new AbstractMap.SimpleEntry<>(PAYMENT_AID_1, aidResolveInfo);
         List<ApduServiceInfo> services = new ArrayList<>();
         services.add(defaultServiceInfo);
         aidResolveInfo.category = "PAYMENT";
@@ -976,27 +981,35 @@ public class RegisteredAidCacheTest {
         aidResolveInfo.services = services;
         when(defaultServiceInfo.getComponent()).thenReturn(PAYMENT_SERVICE);
         when(defaultServiceInfo.getDescription()).thenReturn("PAYMENT");
-        String sb = "    \"" + PAYMENT_AID_1 + "\" (category: " + "PAYMENT" + ")\n"
-                + "        "
-                + "*DEFAULT* "
-                + defaultServiceInfo + " (Description: " + "PAYMENT" + ")\n";
+        String sb =
+                "    \""
+                        + PAYMENT_AID_1
+                        + "\" (category: "
+                        + "PAYMENT"
+                        + ")\n"
+                        + "        "
+                        + "*DEFAULT* "
+                        + defaultServiceInfo
+                        + " (Description: "
+                        + "PAYMENT"
+                        + ")\n";
         assertEquals(sb, mRegisteredAidCache.dumpEntry(map));
     }
 
     @Test
     public void testDump() throws NoSuchFieldException, IllegalAccessException {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         FileDescriptor fd = mock(FileDescriptor.class);
         PrintWriter pw = mock(PrintWriter.class);
-        String[] args = new String[]{};
-        RegisteredAidCache.AidResolveInfo aidResolveInfo = mock(
-                RegisteredAidCache.AidResolveInfo.class);
+        String[] args = new String[] {};
+        RegisteredAidCache.AidResolveInfo aidResolveInfo =
+                mock(RegisteredAidCache.AidResolveInfo.class);
         TreeMap<String, RegisteredAidCache.AidResolveInfo> mAidCache = new TreeMap<>();
         mAidCache.put("PAYMENT_AID_1", aidResolveInfo);
         ApduServiceInfo defaultServiceInfo = mock(ApduServiceInfo.class);
-        Map.Entry<String, RegisteredAidCache.AidResolveInfo> map = new AbstractMap.SimpleEntry<>(
-                PAYMENT_AID_1, aidResolveInfo);
+        Map.Entry<String, RegisteredAidCache.AidResolveInfo> map =
+                new AbstractMap.SimpleEntry<>(PAYMENT_AID_1, aidResolveInfo);
         List<ApduServiceInfo> services = new ArrayList<>();
         services.add(defaultServiceInfo);
         aidResolveInfo.category = "PAYMENT";
@@ -1015,10 +1028,10 @@ public class RegisteredAidCacheTest {
 
     @Test
     public void testDumpDebug() throws NoSuchFieldException, IllegalAccessException {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
-        RegisteredAidCache.AidResolveInfo aidResolveInfo = mock(
-                RegisteredAidCache.AidResolveInfo.class);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
+        RegisteredAidCache.AidResolveInfo aidResolveInfo =
+                mock(RegisteredAidCache.AidResolveInfo.class);
         ProtoOutputStream proto = mock(ProtoOutputStream.class);
         ApduServiceInfo defaultServiceInfo = mock(ApduServiceInfo.class);
         ComponentName mPreferredPaymentService = mock(ComponentName.class);
@@ -1034,12 +1047,12 @@ public class RegisteredAidCacheTest {
         Field fieldAidCache = RegisteredAidCache.class.getDeclaredField("mAidCache");
         fieldAidCache.setAccessible(true);
         fieldAidCache.set(mRegisteredAidCache, mAidCache);
-        Field fieldPayScheme = RegisteredAidCache.class.getDeclaredField(
-                "mPreferredPaymentService");
+        Field fieldPayScheme =
+                RegisteredAidCache.class.getDeclaredField("mPreferredPaymentService");
         fieldPayScheme.setAccessible(true);
         fieldPayScheme.set(mRegisteredAidCache, mPreferredPaymentService);
-        Field fieldService = RegisteredAidCache.class.getDeclaredField(
-                "mPreferredForegroundService");
+        Field fieldService =
+                RegisteredAidCache.class.getDeclaredField("mPreferredForegroundService");
         fieldService.setAccessible(true);
         fieldService.set(mRegisteredAidCache, mPreferredForegroundService);
 
@@ -1049,8 +1062,8 @@ public class RegisteredAidCacheTest {
 
     @Test
     public void testFindPrefixConflictForSubsetAidNoPrefixMatch() {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         String subsetAid = "A000000001#";
         List<ApduServiceInfo> prefixServices = Collections.emptyList();
 
@@ -1063,8 +1076,8 @@ public class RegisteredAidCacheTest {
 
     @Test
     public void testFindPrefixConflictForSubsetAidWithMatchingPrefix() {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         String subsetAid = "A000000001#";
         ApduServiceInfo mockService = mock(ApduServiceInfo.class);
         when(mockService.getPrefixAids()).thenReturn(List.of("A0000000#"));
@@ -1080,8 +1093,8 @@ public class RegisteredAidCacheTest {
 
     @Test
     public void testFindPrefixConflictForSubsetAidMultiplePrefixes() {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         String subsetAid = "A000000001#";
         ApduServiceInfo mockService = mock(ApduServiceInfo.class);
         when(mockService.getPrefixAids()).thenReturn(Arrays.asList("A0000000#", "A000#"));
@@ -1096,8 +1109,8 @@ public class RegisteredAidCacheTest {
 
     @Test
     public void testFindPrefixConflictForSubsetAidMatchingSubset() {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         String subsetAid = "A000000001#";
         ApduServiceInfo mockService = mock(ApduServiceInfo.class);
         when(mockService.getPrefixAids()).thenReturn(List.of("A000000001#"));
@@ -1113,8 +1126,8 @@ public class RegisteredAidCacheTest {
 
     @Test
     public void testFindPrefixConflictForSubsetAidPriorityRootAid() {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         String subsetAid = "A000000001#";
         ApduServiceInfo mockService = mock(ApduServiceInfo.class);
         when(mockService.getPrefixAids()).thenReturn(Arrays.asList("A0000000#", "A000#"));
@@ -1123,23 +1136,22 @@ public class RegisteredAidCacheTest {
         List<ApduServiceInfo> prefixServices = Collections.singletonList(mockService);
 
         RegisteredAidCache.ResolvedPrefixConflictAid result =
-                mRegisteredAidCache.findPrefixConflictForSubsetAid(
-                        subsetAid, prefixServices, true);
+                mRegisteredAidCache.findPrefixConflictForSubsetAid(subsetAid, prefixServices, true);
         assertNotNull(result.prefixAid);
         assertEquals("A000#", result.prefixAid); // Smallest prefix should be chosen
     }
 
     @Test
-    public void testOnRoutingOverridedOrRecovered()
+    public void testOnRoutingOverriddenOrRecovered()
             throws NoSuchFieldException, IllegalAccessException, RemoteException {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         INfcOemExtensionCallback mNfcOemExtensionCallback = mock(INfcOemExtensionCallback.class);
         Field fieldNfcEnable = RegisteredAidCache.class.getDeclaredField("mNfcEnabled");
         fieldNfcEnable.setAccessible(true);
         fieldNfcEnable.set(mRegisteredAidCache, true);
-        RegisteredAidCache.AidResolveInfo aidResolveInfo = mock(
-                RegisteredAidCache.AidResolveInfo.class);
+        RegisteredAidCache.AidResolveInfo aidResolveInfo =
+                mock(RegisteredAidCache.AidResolveInfo.class);
         aidResolveInfo.services = new ArrayList<>();
         List<String> unCheckedOffHostSecureElement = new ArrayList<>();
         unCheckedOffHostSecureElement.add("SampleElement");
@@ -1149,35 +1161,37 @@ public class RegisteredAidCacheTest {
         Field fieldAidCache = RegisteredAidCache.class.getDeclaredField("mAidCache");
         fieldAidCache.setAccessible(true);
         fieldAidCache.set(mRegisteredAidCache, mAidCache);
-        when(mAidRoutingManager.configureRouting(any(HashMap.class), anyBoolean(),
-                anyBoolean())).thenReturn(AidRoutingManager.CONFIGURE_ROUTING_FAILURE_TABLE_FULL);
+        when(mAidRoutingManager.configureRouting(any(HashMap.class), anyBoolean(), anyBoolean()))
+                .thenReturn(AidRoutingManager.CONFIGURE_ROUTING_FAILURE_TABLE_FULL);
         mRegisteredAidCache.setOemExtension(mNfcOemExtensionCallback);
 
-        assertEquals(AidRoutingManager.CONFIGURE_ROUTING_FAILURE_TABLE_FULL,
-                mRegisteredAidCache.onRoutingOverridedOrRecovered());
+        assertEquals(
+                AidRoutingManager.CONFIGURE_ROUTING_FAILURE_TABLE_FULL,
+                mRegisteredAidCache.onRoutingOverriddenOrRecovered());
         verify(mNfcOemExtensionCallback).onRoutingTableFull();
     }
 
     @Test
     public void testUpdateRoutingLockedWithNfcDisabled() {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
 
-        assertEquals(AidRoutingManager.CONFIGURE_ROUTING_FAILURE_UNKNOWN,
+        assertEquals(
+                AidRoutingManager.CONFIGURE_ROUTING_FAILURE_UNKNOWN,
                 mRegisteredAidCache.updateRoutingLocked(true, true));
     }
 
     @Test
     public void testUpdateRoutingLockedWithDefaultService()
             throws NoSuchFieldException, IllegalAccessException, RemoteException {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         INfcOemExtensionCallback mNfcOemExtensionCallback = mock(INfcOemExtensionCallback.class);
         Field fieldNfcEnable = RegisteredAidCache.class.getDeclaredField("mNfcEnabled");
         fieldNfcEnable.setAccessible(true);
         fieldNfcEnable.set(mRegisteredAidCache, true);
-        RegisteredAidCache.AidResolveInfo aidResolveInfo = mock(
-                RegisteredAidCache.AidResolveInfo.class);
+        RegisteredAidCache.AidResolveInfo aidResolveInfo =
+                mock(RegisteredAidCache.AidResolveInfo.class);
         ApduServiceInfo defaultServiceInfo = mock(ApduServiceInfo.class);
         when(defaultServiceInfo.isOnHost()).thenReturn(false);
         when(defaultServiceInfo.requiresUnlock()).thenReturn(true);
@@ -1198,11 +1212,12 @@ public class RegisteredAidCacheTest {
         NfcService nfcService = mock(NfcService.class);
         when(NfcService.getInstance()).thenReturn(nfcService);
         when(nfcService.getNciVersion()).thenReturn(NfcService.NCI_VERSION_1_0);
-        when(mAidRoutingManager.configureRouting(any(HashMap.class), anyBoolean(),
-                anyBoolean())).thenReturn(AidRoutingManager.CONFIGURE_ROUTING_SUCCESS);
+        when(mAidRoutingManager.configureRouting(any(HashMap.class), anyBoolean(), anyBoolean()))
+                .thenReturn(AidRoutingManager.CONFIGURE_ROUTING_SUCCESS);
         mRegisteredAidCache.setOemExtension(mNfcOemExtensionCallback);
 
-        assertEquals(AidRoutingManager.CONFIGURE_ROUTING_SUCCESS,
+        assertEquals(
+                AidRoutingManager.CONFIGURE_ROUTING_SUCCESS,
                 mRegisteredAidCache.updateRoutingLocked(true, true));
         verify(mNfcOemExtensionCallback, never()).onRoutingTableFull();
         verify(nfcService).getNciVersion();
@@ -1211,14 +1226,14 @@ public class RegisteredAidCacheTest {
     @Test
     public void testUpdateRoutingLockedWithSingleServiceAsPayment()
             throws NoSuchFieldException, IllegalAccessException, RemoteException {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         INfcOemExtensionCallback mNfcOemExtensionCallback = mock(INfcOemExtensionCallback.class);
         Field fieldNfcEnable = RegisteredAidCache.class.getDeclaredField("mNfcEnabled");
         fieldNfcEnable.setAccessible(true);
         fieldNfcEnable.set(mRegisteredAidCache, true);
-        RegisteredAidCache.AidResolveInfo aidResolveInfo = mock(
-                RegisteredAidCache.AidResolveInfo.class);
+        RegisteredAidCache.AidResolveInfo aidResolveInfo =
+                mock(RegisteredAidCache.AidResolveInfo.class);
         ApduServiceInfo defaultServiceInfo = mock(ApduServiceInfo.class);
         when(defaultServiceInfo.requiresUnlock()).thenReturn(true);
         when(defaultServiceInfo.requiresScreenOn()).thenReturn(true);
@@ -1238,11 +1253,12 @@ public class RegisteredAidCacheTest {
         NfcService nfcService = mock(NfcService.class);
         when(NfcService.getInstance()).thenReturn(nfcService);
         when(nfcService.getNciVersion()).thenReturn(NfcService.NCI_VERSION_1_0);
-        when(mAidRoutingManager.configureRouting(any(HashMap.class), anyBoolean(),
-                anyBoolean())).thenReturn(AidRoutingManager.CONFIGURE_ROUTING_SUCCESS);
+        when(mAidRoutingManager.configureRouting(any(HashMap.class), anyBoolean(), anyBoolean()))
+                .thenReturn(AidRoutingManager.CONFIGURE_ROUTING_SUCCESS);
         mRegisteredAidCache.setOemExtension(mNfcOemExtensionCallback);
 
-        assertEquals(AidRoutingManager.CONFIGURE_ROUTING_SUCCESS,
+        assertEquals(
+                AidRoutingManager.CONFIGURE_ROUTING_SUCCESS,
                 mRegisteredAidCache.updateRoutingLocked(true, true));
         verify(mNfcOemExtensionCallback, never()).onRoutingTableFull();
         verify(nfcService).getNciVersion();
@@ -1251,14 +1267,14 @@ public class RegisteredAidCacheTest {
     @Test
     public void testUpdateRoutingLockedWithSingleService()
             throws NoSuchFieldException, IllegalAccessException, RemoteException {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         INfcOemExtensionCallback mNfcOemExtensionCallback = mock(INfcOemExtensionCallback.class);
         Field fieldNfcEnable = RegisteredAidCache.class.getDeclaredField("mNfcEnabled");
         fieldNfcEnable.setAccessible(true);
         fieldNfcEnable.set(mRegisteredAidCache, true);
-        RegisteredAidCache.AidResolveInfo aidResolveInfo = mock(
-                RegisteredAidCache.AidResolveInfo.class);
+        RegisteredAidCache.AidResolveInfo aidResolveInfo =
+                mock(RegisteredAidCache.AidResolveInfo.class);
         ApduServiceInfo defaultServiceInfo = mock(ApduServiceInfo.class);
         when(defaultServiceInfo.isOnHost()).thenReturn(false);
         when(defaultServiceInfo.requiresUnlock()).thenReturn(true);
@@ -1280,11 +1296,12 @@ public class RegisteredAidCacheTest {
         NfcService nfcService = mock(NfcService.class);
         when(NfcService.getInstance()).thenReturn(nfcService);
         when(nfcService.getNciVersion()).thenReturn(NfcService.NCI_VERSION_1_0);
-        when(mAidRoutingManager.configureRouting(any(HashMap.class), anyBoolean(),
-                anyBoolean())).thenReturn(AidRoutingManager.CONFIGURE_ROUTING_SUCCESS);
+        when(mAidRoutingManager.configureRouting(any(HashMap.class), anyBoolean(), anyBoolean()))
+                .thenReturn(AidRoutingManager.CONFIGURE_ROUTING_SUCCESS);
         mRegisteredAidCache.setOemExtension(mNfcOemExtensionCallback);
 
-        assertEquals(AidRoutingManager.CONFIGURE_ROUTING_SUCCESS,
+        assertEquals(
+                AidRoutingManager.CONFIGURE_ROUTING_SUCCESS,
                 mRegisteredAidCache.updateRoutingLocked(true, true));
         verify(mNfcOemExtensionCallback, never()).onRoutingTableFull();
         verify(nfcService).getNciVersion();
@@ -1293,14 +1310,14 @@ public class RegisteredAidCacheTest {
     @Test
     public void testUpdateRoutingLockedWithMultipleService()
             throws NoSuchFieldException, IllegalAccessException, RemoteException {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         INfcOemExtensionCallback mNfcOemExtensionCallback = mock(INfcOemExtensionCallback.class);
         Field fieldNfcEnable = RegisteredAidCache.class.getDeclaredField("mNfcEnabled");
         fieldNfcEnable.setAccessible(true);
         fieldNfcEnable.set(mRegisteredAidCache, true);
-        RegisteredAidCache.AidResolveInfo aidResolveInfo = mock(
-                RegisteredAidCache.AidResolveInfo.class);
+        RegisteredAidCache.AidResolveInfo aidResolveInfo =
+                mock(RegisteredAidCache.AidResolveInfo.class);
         ApduServiceInfo defaultServiceInfo = mock(ApduServiceInfo.class);
         ApduServiceInfo secondServiceInfo = mock(ApduServiceInfo.class);
         when(defaultServiceInfo.isOnHost()).thenReturn(false);
@@ -1325,11 +1342,12 @@ public class RegisteredAidCacheTest {
         NfcService nfcService = mock(NfcService.class);
         when(NfcService.getInstance()).thenReturn(nfcService);
         when(nfcService.getNciVersion()).thenReturn(NfcService.NCI_VERSION_1_0);
-        when(mAidRoutingManager.configureRouting(any(HashMap.class), anyBoolean(),
-                anyBoolean())).thenReturn(AidRoutingManager.CONFIGURE_ROUTING_SUCCESS);
+        when(mAidRoutingManager.configureRouting(any(HashMap.class), anyBoolean(), anyBoolean()))
+                .thenReturn(AidRoutingManager.CONFIGURE_ROUTING_SUCCESS);
         mRegisteredAidCache.setOemExtension(mNfcOemExtensionCallback);
 
-        assertEquals(AidRoutingManager.CONFIGURE_ROUTING_SUCCESS,
+        assertEquals(
+                AidRoutingManager.CONFIGURE_ROUTING_SUCCESS,
                 mRegisteredAidCache.updateRoutingLocked(true, true));
         verify(mNfcOemExtensionCallback, never()).onRoutingTableFull();
         verify(nfcService).getNciVersion();
@@ -1338,16 +1356,16 @@ public class RegisteredAidCacheTest {
     @Test
     public void testisPreferredServicePackageNameForUser()
             throws NoSuchFieldException, IllegalAccessException {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         String packageName = FOREGROUND_SERVICE.getPackageName();
         ComponentName mPreferredForegroundService = mock(ComponentName.class);
-        Field fieldNfcEnable = RegisteredAidCache.class.getDeclaredField(
-                "mPreferredForegroundService");
+        Field fieldNfcEnable =
+                RegisteredAidCache.class.getDeclaredField("mPreferredForegroundService");
         fieldNfcEnable.setAccessible(true);
         fieldNfcEnable.set(mRegisteredAidCache, mPreferredForegroundService);
-        Field fieldService = RegisteredAidCache.class.getDeclaredField(
-                "mUserIdPreferredForegroundService");
+        Field fieldService =
+                RegisteredAidCache.class.getDeclaredField("mUserIdPreferredForegroundService");
         fieldService.setAccessible(true);
         fieldService.set(mRegisteredAidCache, USER_ID);
         when(mPreferredForegroundService.getPackageName()).thenReturn(packageName);
@@ -1358,64 +1376,91 @@ public class RegisteredAidCacheTest {
     @Test
     public void testisPreferredServicePackageNameForUserWithDifferentService()
             throws NoSuchFieldException, IllegalAccessException {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         String packageName = WALLET_PAYMENT_SERVICE.getPackageName();
         ComponentName mPreferredForegroundService = mock(ComponentName.class);
-        Field fieldNfcEnable = RegisteredAidCache.class.getDeclaredField(
-                "mPreferredForegroundService");
+        Field fieldNfcEnable =
+                RegisteredAidCache.class.getDeclaredField("mPreferredForegroundService");
         fieldNfcEnable.setAccessible(true);
         fieldNfcEnable.set(mRegisteredAidCache, mPreferredForegroundService);
-        Field fieldService = RegisteredAidCache.class.getDeclaredField(
-                "mUserIdPreferredForegroundService");
+        Field fieldService =
+                RegisteredAidCache.class.getDeclaredField("mUserIdPreferredForegroundService");
         fieldService.setAccessible(true);
         fieldService.set(mRegisteredAidCache, USER_ID);
         when(mPreferredForegroundService.getPackageName()).thenReturn(packageName);
 
-        assertFalse(mRegisteredAidCache.isPreferredServicePackageNameForUser(
-                FOREGROUND_SERVICE.getPackageName(), USER_ID));
+        assertFalse(
+                mRegisteredAidCache.isPreferredServicePackageNameForUser(
+                        FOREGROUND_SERVICE.getPackageName(), USER_ID));
     }
 
     @Test
     public void testisPreferredServicePackageNameForUserWithWallet()
             throws NoSuchFieldException, IllegalAccessException {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         String packageName = WALLET_PAYMENT_SERVICE.getPackageName();
-        Field fieldNfcEnable = RegisteredAidCache.class.getDeclaredField(
-                "mPreferredForegroundService");
+        Field fieldNfcEnable =
+                RegisteredAidCache.class.getDeclaredField("mPreferredForegroundService");
         fieldNfcEnable.setAccessible(true);
         fieldNfcEnable.set(mRegisteredAidCache, null);
-        Field fieldWalletHolder = RegisteredAidCache.class.getDeclaredField(
-                "mUserIdDefaultWalletHolder");
+        Field fieldWalletHolder =
+                RegisteredAidCache.class.getDeclaredField("mUserIdDefaultWalletHolder");
         fieldWalletHolder.setAccessible(true);
         fieldWalletHolder.set(mRegisteredAidCache, USER_ID);
-        Field fieldWalletHolderPackage = RegisteredAidCache.class.getDeclaredField(
-                "mDefaultWalletHolderPackageName");
+        Field fieldWalletHolderPackage =
+                RegisteredAidCache.class.getDeclaredField("mDefaultWalletHolderPackageName");
         fieldWalletHolderPackage.setAccessible(true);
         fieldWalletHolderPackage.set(mRegisteredAidCache, packageName);
         when(mWalletRoleObserver.isWalletRoleFeatureEnabled()).thenReturn(true);
-
 
         assertTrue(mRegisteredAidCache.isPreferredServicePackageNameForUser(packageName, USER_ID));
     }
 
     @Test
-    public void testisPreferredServicePackageNameForUserWithDifferentWalletService()
+    public void testisPreferredServicePackageNameForUserWithWallet_workProfile()
             throws NoSuchFieldException, IllegalAccessException {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        int workUserId = 10;
+        UserHandle workUserHandle = UserHandle.of(workUserId);
+        when(mUserManager.getProfileParent(eq(workUserHandle))).thenReturn(USER_HANDLE);
+
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         String packageName = WALLET_PAYMENT_SERVICE.getPackageName();
-        Field fieldNfcEnable = RegisteredAidCache.class.getDeclaredField(
-                "mPreferredForegroundService");
+        Field fieldNfcEnable =
+                RegisteredAidCache.class.getDeclaredField("mPreferredForegroundService");
         fieldNfcEnable.setAccessible(true);
         fieldNfcEnable.set(mRegisteredAidCache, null);
-        Field fieldWalletHolder = RegisteredAidCache.class.getDeclaredField(
-                "mUserIdDefaultWalletHolder");
+        Field fieldWalletHolder =
+                RegisteredAidCache.class.getDeclaredField("mUserIdDefaultWalletHolder");
+        fieldWalletHolder.setAccessible(true);
+        fieldWalletHolder.set(mRegisteredAidCache, USER_ID);
+        Field fieldWalletHolderPackage =
+                RegisteredAidCache.class.getDeclaredField("mDefaultWalletHolderPackageName");
+        fieldWalletHolderPackage.setAccessible(true);
+        fieldWalletHolderPackage.set(mRegisteredAidCache, packageName);
+        when(mWalletRoleObserver.isWalletRoleFeatureEnabled()).thenReturn(true);
+
+        assertTrue(
+                mRegisteredAidCache.isPreferredServicePackageNameForUser(packageName, workUserId));
+    }
+
+    @Test
+    public void testisPreferredServicePackageNameForUserWithDifferentWalletService()
+            throws NoSuchFieldException, IllegalAccessException {
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
+        String packageName = WALLET_PAYMENT_SERVICE.getPackageName();
+        Field fieldNfcEnable =
+                RegisteredAidCache.class.getDeclaredField("mPreferredForegroundService");
+        fieldNfcEnable.setAccessible(true);
+        fieldNfcEnable.set(mRegisteredAidCache, null);
+        Field fieldWalletHolder =
+                RegisteredAidCache.class.getDeclaredField("mUserIdDefaultWalletHolder");
         fieldWalletHolder.setAccessible(true);
         fieldWalletHolder.set(mRegisteredAidCache, 1);
         when(mWalletRoleObserver.isWalletRoleFeatureEnabled()).thenReturn(true);
-
 
         assertFalse(mRegisteredAidCache.isPreferredServicePackageNameForUser(packageName, USER_ID));
     }
@@ -1423,19 +1468,18 @@ public class RegisteredAidCacheTest {
     @Test
     public void testisPreferredServicePackageNameForUserWithPreferredPaymentService()
             throws NoSuchFieldException, IllegalAccessException {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         String packageName = PAYMENT_SERVICE.getPackageName();
-        Field fieldNfcEnable = RegisteredAidCache.class.getDeclaredField(
-                "mPreferredForegroundService");
+        Field fieldNfcEnable =
+                RegisteredAidCache.class.getDeclaredField("mPreferredForegroundService");
         fieldNfcEnable.setAccessible(true);
         fieldNfcEnable.set(mRegisteredAidCache, null);
-        Field fieldService = RegisteredAidCache.class.getDeclaredField(
-                "mPreferredPaymentService");
+        Field fieldService = RegisteredAidCache.class.getDeclaredField("mPreferredPaymentService");
         fieldService.setAccessible(true);
         fieldService.set(mRegisteredAidCache, PAYMENT_SERVICE);
-        Field fieldWalletHolder = RegisteredAidCache.class.getDeclaredField(
-                "mUserIdPreferredPaymentService");
+        Field fieldWalletHolder =
+                RegisteredAidCache.class.getDeclaredField("mUserIdPreferredPaymentService");
         fieldWalletHolder.setAccessible(true);
         fieldWalletHolder.set(mRegisteredAidCache, USER_ID);
         when(mWalletRoleObserver.isWalletRoleFeatureEnabled()).thenReturn(false);
@@ -1446,15 +1490,14 @@ public class RegisteredAidCacheTest {
     @Test
     public void testisPreferredServicePackageNameForUserWithNonDefaultService()
             throws NoSuchFieldException, IllegalAccessException {
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         String packageName = PAYMENT_SERVICE.getPackageName();
-        Field fieldNfcEnable = RegisteredAidCache.class.getDeclaredField(
-                "mPreferredForegroundService");
+        Field fieldNfcEnable =
+                RegisteredAidCache.class.getDeclaredField("mPreferredForegroundService");
         fieldNfcEnable.setAccessible(true);
         fieldNfcEnable.set(mRegisteredAidCache, null);
-        Field fieldService = RegisteredAidCache.class.getDeclaredField(
-                "mPreferredPaymentService");
+        Field fieldService = RegisteredAidCache.class.getDeclaredField("mPreferredPaymentService");
         fieldService.setAccessible(true);
         fieldService.set(mRegisteredAidCache, null);
         when(mWalletRoleObserver.isWalletRoleFeatureEnabled()).thenReturn(false);
@@ -1465,9 +1508,9 @@ public class RegisteredAidCacheTest {
     @Test
     public void testIsForegroundPreferred_flagEnabled_matchesPackageName() {
         // Setup: Flag for package name matching is enabled.
-        ExtendedMockito
-                .when(com.android.nfc.module.nonexported.flags.Flags
-                        .foregroundAppPackageNameMatching())
+        ExtendedMockito.when(
+                        com.android.nfc.module.nonexported.flags.Flags
+                                .foregroundAppPackageNameMatching())
                 .thenReturn(true);
         mRegisteredAidCache =
                 new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
@@ -1477,21 +1520,29 @@ public class RegisteredAidCacheTest {
                 new ComponentNameAndUser(USER_ID, FOREGROUND_SERVICE));
 
         // Create a service with a different component name but the same package name.
-        ApduServiceInfo serviceWithSamePackage = createServiceInfoForAidRouting(
-                FOREGROUND_SERVICE_2, // Different component, same package
-                true,
-                List.of(PAYMENT_AID_1),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false, false, USER_ID, true);
+        ApduServiceInfo serviceWithSamePackage =
+                createServiceInfoForAidRouting(
+                        FOREGROUND_SERVICE_2, // Different component, same package
+                        true,
+                        List.of(PAYMENT_AID_1),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        false,
+                        USER_ID,
+                        true);
 
         List<ApduServiceInfo> conflictingServices = new ArrayList<>();
         conflictingServices.add(serviceWithSamePackage);
-        conflictingServices.add(createServiceInfoForAidRouting(
-                WALLET_PAYMENT_SERVICE, // A different service
-                true,
-                List.of(PAYMENT_AID_1),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false, false, USER_ID, true));
+        conflictingServices.add(
+                createServiceInfoForAidRouting(
+                        WALLET_PAYMENT_SERVICE, // A different service
+                        true,
+                        List.of(PAYMENT_AID_1),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        false,
+                        USER_ID,
+                        true));
 
         // Action: Resolve conflict.
         ApduServiceInfo resolvedService =
@@ -1505,9 +1556,9 @@ public class RegisteredAidCacheTest {
     @Test
     public void testIsForegroundPreferred_flagDisabled_matchesSameComponent() {
         // Setup: Flag for package name matching is disabled.
-        ExtendedMockito
-                .when(com.android.nfc.module.nonexported.flags.Flags
-                        .foregroundAppPackageNameMatching())
+        ExtendedMockito.when(
+                        com.android.nfc.module.nonexported.flags.Flags
+                                .foregroundAppPackageNameMatching())
                 .thenReturn(false);
         mRegisteredAidCache =
                 new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
@@ -1517,21 +1568,29 @@ public class RegisteredAidCacheTest {
                 new ComponentNameAndUser(USER_ID, FOREGROUND_SERVICE));
 
         // Create a service with the exact same component name.
-        ApduServiceInfo serviceWithSameComponent = createServiceInfoForAidRouting(
-                FOREGROUND_SERVICE, // Exact same component
-                true,
-                List.of(PAYMENT_AID_1),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false, false, USER_ID, true);
+        ApduServiceInfo serviceWithSameComponent =
+                createServiceInfoForAidRouting(
+                        FOREGROUND_SERVICE, // Exact same component
+                        true,
+                        List.of(PAYMENT_AID_1),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        false,
+                        USER_ID,
+                        true);
 
         List<ApduServiceInfo> conflictingServices = new ArrayList<>();
         conflictingServices.add(serviceWithSameComponent);
-        conflictingServices.add(createServiceInfoForAidRouting(
-                WALLET_PAYMENT_SERVICE, // A different service
-                true,
-                List.of(PAYMENT_AID_1),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false, false, USER_ID, true));
+        conflictingServices.add(
+                createServiceInfoForAidRouting(
+                        WALLET_PAYMENT_SERVICE, // A different service
+                        true,
+                        List.of(PAYMENT_AID_1),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        false,
+                        USER_ID,
+                        true));
 
         // Action: Resolve conflict.
         ApduServiceInfo resolvedService =
@@ -1545,9 +1604,9 @@ public class RegisteredAidCacheTest {
     @Test
     public void testIsForegroundPreferred_flagDisabled_doesNotMatchDifferentComponent() {
         // Setup: Flag for package name matching is disabled.
-        ExtendedMockito
-                .when(com.android.nfc.module.nonexported.flags.Flags
-                        .foregroundAppPackageNameMatching())
+        ExtendedMockito.when(
+                        com.android.nfc.module.nonexported.flags.Flags
+                                .foregroundAppPackageNameMatching())
                 .thenReturn(false);
         setWalletRoleFlag(true); // Enable wallet role to have a fallback winner
         mRegisteredAidCache =
@@ -1560,18 +1619,26 @@ public class RegisteredAidCacheTest {
         mRegisteredAidCache.onWalletRoleHolderChanged(WALLET_HOLDER_PACKAGE_NAME, USER_ID);
 
         // Create a service with a different component name but the same package name.
-        ApduServiceInfo serviceWithSamePackage = createServiceInfoForAidRouting(
-                FOREGROUND_SERVICE_2, // Different component, same package
-                true,
-                List.of(PAYMENT_AID_1),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false, false, USER_ID, true);
-        ApduServiceInfo walletService = createServiceInfoForAidRouting(
-                WALLET_PAYMENT_SERVICE, // The wallet service
-                true,
-                List.of(PAYMENT_AID_1),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false, false, USER_ID, true);
+        ApduServiceInfo serviceWithSamePackage =
+                createServiceInfoForAidRouting(
+                        FOREGROUND_SERVICE_2, // Different component, same package
+                        true,
+                        List.of(PAYMENT_AID_1),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        false,
+                        USER_ID,
+                        true);
+        ApduServiceInfo walletService =
+                createServiceInfoForAidRouting(
+                        WALLET_PAYMENT_SERVICE, // The wallet service
+                        true,
+                        List.of(PAYMENT_AID_1),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        false,
+                        USER_ID,
+                        true);
 
         List<ApduServiceInfo> conflictingServices = new ArrayList<>();
         conflictingServices.add(serviceWithSamePackage);
@@ -1590,9 +1657,9 @@ public class RegisteredAidCacheTest {
     @Test
     public void testIsForegroundPreferred_userIdMismatch() {
         // Setup: Flag doesn't matter here, can be either.
-        ExtendedMockito
-                .when(com.android.nfc.module.nonexported.flags.Flags
-                        .foregroundAppPackageNameMatching())
+        ExtendedMockito.when(
+                        com.android.nfc.module.nonexported.flags.Flags
+                                .foregroundAppPackageNameMatching())
                 .thenReturn(true);
         setWalletRoleFlag(true); // Enable wallet role to have a fallback winner
         mRegisteredAidCache =
@@ -1606,18 +1673,26 @@ public class RegisteredAidCacheTest {
 
         // Create a service with a different user ID (UID 100000 corresponds to user 1).
         final int otherUserUid = 100000;
-        ApduServiceInfo serviceWithDifferentUser = createServiceInfoForAidRouting(
-                FOREGROUND_SERVICE,
-                true,
-                List.of(PAYMENT_AID_1),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false, false, otherUserUid, true);
-        ApduServiceInfo walletService = createServiceInfoForAidRouting(
-                WALLET_PAYMENT_SERVICE, // The wallet service
-                true,
-                List.of(PAYMENT_AID_1),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false, false, USER_ID, true);
+        ApduServiceInfo serviceWithDifferentUser =
+                createServiceInfoForAidRouting(
+                        FOREGROUND_SERVICE,
+                        true,
+                        List.of(PAYMENT_AID_1),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        false,
+                        otherUserUid,
+                        true);
+        ApduServiceInfo walletService =
+                createServiceInfoForAidRouting(
+                        WALLET_PAYMENT_SERVICE, // The wallet service
+                        true,
+                        List.of(PAYMENT_AID_1),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        false,
+                        USER_ID,
+                        true);
 
         List<ApduServiceInfo> conflictingServices = new ArrayList<>();
         conflictingServices.add(serviceWithDifferentUser);
@@ -1643,18 +1718,26 @@ public class RegisteredAidCacheTest {
         // Set wallet role holder as a fallback.
         mRegisteredAidCache.onWalletRoleHolderChanged(WALLET_HOLDER_PACKAGE_NAME, USER_ID);
 
-        ApduServiceInfo foregroundService = createServiceInfoForAidRouting(
-                FOREGROUND_SERVICE,
-                true,
-                List.of(PAYMENT_AID_1),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false, false, USER_ID, true);
-        ApduServiceInfo walletService = createServiceInfoForAidRouting(
-                WALLET_PAYMENT_SERVICE, // The wallet service
-                true,
-                List.of(PAYMENT_AID_1),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false, false, USER_ID, true);
+        ApduServiceInfo foregroundService =
+                createServiceInfoForAidRouting(
+                        FOREGROUND_SERVICE,
+                        true,
+                        List.of(PAYMENT_AID_1),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        false,
+                        USER_ID,
+                        true);
+        ApduServiceInfo walletService =
+                createServiceInfoForAidRouting(
+                        WALLET_PAYMENT_SERVICE, // The wallet service
+                        true,
+                        List.of(PAYMENT_AID_1),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        false,
+                        USER_ID,
+                        true);
 
         List<ApduServiceInfo> conflictingServices = new ArrayList<>();
         conflictingServices.add(foregroundService);
@@ -1690,20 +1773,28 @@ public class RegisteredAidCacheTest {
         mRegisteredAidCache.onPreferredForegroundServiceChanged(
                 new ComponentNameAndUser(USER_ID, FOREGROUND_SERVICE));
 
-        ApduServiceInfo expectedServiceInfo = createServiceInfoForAidRouting(
-                FOREGROUND_SERVICE,
-                true,
-                List.of(PAYMENT_AID_1),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false, false, USER_ID, true);
+        ApduServiceInfo expectedServiceInfo =
+                createServiceInfoForAidRouting(
+                        FOREGROUND_SERVICE,
+                        true,
+                        List.of(PAYMENT_AID_1),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        false,
+                        USER_ID,
+                        true);
         List<ApduServiceInfo> userServices = new ArrayList<>();
         userServices.add(expectedServiceInfo);
-        userServices.add(createServiceInfoForAidRouting(
-                WALLET_PAYMENT_SERVICE, // Another service for the same user
-                true,
-                List.of(PAYMENT_AID_2),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false, false, USER_ID, true));
+        userServices.add(
+                createServiceInfoForAidRouting(
+                        WALLET_PAYMENT_SERVICE, // Another service for the same user
+                        true,
+                        List.of(PAYMENT_AID_2),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        false,
+                        USER_ID,
+                        true));
 
         mRegisteredAidCache.generateUserApduServiceInfoLocked(USER_ID, userServices);
 
@@ -1725,12 +1816,16 @@ public class RegisteredAidCacheTest {
 
         // Create a list of services for the user that does NOT contain the preferred service.
         List<ApduServiceInfo> userServices = new ArrayList<>();
-        userServices.add(createServiceInfoForAidRouting(
-                WALLET_PAYMENT_SERVICE, // A different service
-                true,
-                List.of(PAYMENT_AID_2),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false, false, USER_ID, true));
+        userServices.add(
+                createServiceInfoForAidRouting(
+                        WALLET_PAYMENT_SERVICE, // A different service
+                        true,
+                        List.of(PAYMENT_AID_2),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        false,
+                        USER_ID,
+                        true));
 
         mRegisteredAidCache.generateUserApduServiceInfoLocked(USER_ID, userServices);
 
@@ -1760,46 +1855,50 @@ public class RegisteredAidCacheTest {
     }
 
     @Test
-    public void
-            testAidConflictResolution_associatedRolePrefixAidDoesNotShadowWalletExactAid()
+    public void testAidConflictResolution_associatedRolePrefixAidDoesNotShadowWalletExactAid()
             throws PackageManager.NameNotFoundException {
         setWalletRoleFlag(true);
         supportPrefixAndSubset(true);
         when(Flags.nfcAssociatedRoleServices()).thenReturn(true);
         when(mPackageManager.getProperty(
-                eq(CardEmulation.PROPERTY_ALLOW_SHARED_ROLE_PRIORITY),
-                eq(WALLET_HOLDER_PACKAGE_NAME)))
-                .thenReturn(new PackageManager.Property(
-                        CardEmulation.PROPERTY_ALLOW_SHARED_ROLE_PRIORITY,
-                        WALLET_HOLDER_2_PACKAGE_NAME, WALLET_HOLDER_PACKAGE_NAME, null));
+                        eq(CardEmulation.PROPERTY_ALLOW_SHARED_ROLE_PRIORITY),
+                        eq(WALLET_HOLDER_PACKAGE_NAME)))
+                .thenReturn(
+                        new PackageManager.Property(
+                                CardEmulation.PROPERTY_ALLOW_SHARED_ROLE_PRIORITY,
+                                WALLET_HOLDER_2_PACKAGE_NAME,
+                                WALLET_HOLDER_PACKAGE_NAME,
+                                null));
 
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         mRegisteredAidCache.mNfcEnabled = true;
 
         List<ApduServiceInfo> apduServiceInfos = new ArrayList<>();
         // Default wallet service with exact payment AID
-        apduServiceInfos.add(createServiceInfoForAidRouting(
-                WALLET_PAYMENT_SERVICE,
-                true,
-                List.of(PAYMENT_AID_1),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false,
-                true,
-                USER_ID,
-                true,
-                true));
+        apduServiceInfos.add(
+                createServiceInfoForAidRouting(
+                        WALLET_PAYMENT_SERVICE,
+                        true,
+                        List.of(PAYMENT_AID_1),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        true,
+                        USER_ID,
+                        true,
+                        true));
         // Associated role service with prefix AID and wantsRoleHolderPriority=true
-        apduServiceInfos.add(createServiceInfoForAidRouting(
-                PAYMENT_SERVICE,
-                true,
-                List.of(PREFIX_PAYMENT_AID),
-                List.of(CardEmulation.CATEGORY_OTHER),
-                false,
-                true,
-                USER_ID,
-                true,
-                true));
+        apduServiceInfos.add(
+                createServiceInfoForAidRouting(
+                        PAYMENT_SERVICE,
+                        true,
+                        List.of(PREFIX_PAYMENT_AID),
+                        List.of(CardEmulation.CATEGORY_OTHER),
+                        false,
+                        true,
+                        USER_ID,
+                        true,
+                        true));
 
         mRegisteredAidCache.generateUserApduServiceInfoLocked(USER_ID, apduServiceInfos);
         mRegisteredAidCache.generateServiceMapLocked(apduServiceInfos);
@@ -1823,40 +1922,46 @@ public class RegisteredAidCacheTest {
         supportPrefixAndSubset(false);
         when(Flags.nfcAssociatedRoleServices()).thenReturn(true);
         when(mPackageManager.getProperty(
-                eq(CardEmulation.PROPERTY_ALLOW_SHARED_ROLE_PRIORITY),
-                eq(WALLET_HOLDER_PACKAGE_NAME)))
-                .thenReturn(new PackageManager.Property(
-                        CardEmulation.PROPERTY_ALLOW_SHARED_ROLE_PRIORITY,
-                        WALLET_HOLDER_2_PACKAGE_NAME, WALLET_HOLDER_PACKAGE_NAME, null));
+                        eq(CardEmulation.PROPERTY_ALLOW_SHARED_ROLE_PRIORITY),
+                        eq(WALLET_HOLDER_PACKAGE_NAME)))
+                .thenReturn(
+                        new PackageManager.Property(
+                                CardEmulation.PROPERTY_ALLOW_SHARED_ROLE_PRIORITY,
+                                WALLET_HOLDER_2_PACKAGE_NAME,
+                                WALLET_HOLDER_PACKAGE_NAME,
+                                null));
 
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         mRegisteredAidCache.mNfcEnabled = true;
 
-        ComponentName associatedServiceWithAlphabeticallyEarlierName = new ComponentName(
-                WALLET_HOLDER_2_PACKAGE_NAME,
-                "com.android.test.walletroleholder2.AAAApduService");
+        ComponentName associatedServiceWithAlphabeticallyEarlierName =
+                new ComponentName(
+                        WALLET_HOLDER_2_PACKAGE_NAME,
+                        "com.android.test.walletroleholder2.AAAApduService");
 
-        ApduServiceInfo walletServiceInfo = createServiceInfoForAidRouting(
-                WALLET_PAYMENT_SERVICE,
-                true,
-                List.of(PAYMENT_AID_1),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false,
-                true,
-                USER_ID,
-                true,
-                true);
-        ApduServiceInfo associatedServiceInfo = createServiceInfoForAidRouting(
-                associatedServiceWithAlphabeticallyEarlierName,
-                true,
-                List.of(PAYMENT_AID_1),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false,
-                true,
-                USER_ID,
-                true,
-                true);
+        ApduServiceInfo walletServiceInfo =
+                createServiceInfoForAidRouting(
+                        WALLET_PAYMENT_SERVICE,
+                        true,
+                        List.of(PAYMENT_AID_1),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        true,
+                        USER_ID,
+                        true,
+                        true);
+        ApduServiceInfo associatedServiceInfo =
+                createServiceInfoForAidRouting(
+                        associatedServiceWithAlphabeticallyEarlierName,
+                        true,
+                        List.of(PAYMENT_AID_1),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        true,
+                        USER_ID,
+                        true,
+                        true);
 
         List<ApduServiceInfo> apduServiceInfos = List.of(walletServiceInfo, associatedServiceInfo);
 
@@ -1882,39 +1987,44 @@ public class RegisteredAidCacheTest {
         supportPrefixAndSubset(true);
         when(Flags.nfcAssociatedRoleServices()).thenReturn(true);
         when(mPackageManager.getProperty(
-                eq(CardEmulation.PROPERTY_ALLOW_SHARED_ROLE_PRIORITY),
-                eq(WALLET_HOLDER_PACKAGE_NAME)))
-                .thenReturn(new PackageManager.Property(
-                        CardEmulation.PROPERTY_ALLOW_SHARED_ROLE_PRIORITY,
-                        WALLET_HOLDER_2_PACKAGE_NAME, WALLET_HOLDER_PACKAGE_NAME, null));
+                        eq(CardEmulation.PROPERTY_ALLOW_SHARED_ROLE_PRIORITY),
+                        eq(WALLET_HOLDER_PACKAGE_NAME)))
+                .thenReturn(
+                        new PackageManager.Property(
+                                CardEmulation.PROPERTY_ALLOW_SHARED_ROLE_PRIORITY,
+                                WALLET_HOLDER_2_PACKAGE_NAME,
+                                WALLET_HOLDER_PACKAGE_NAME,
+                                null));
 
-        mRegisteredAidCache = new RegisteredAidCache(mContext, mWalletRoleObserver,
-                mAidRoutingManager);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
         mRegisteredAidCache.mNfcEnabled = true;
 
         List<ApduServiceInfo> apduServiceInfos = new ArrayList<>();
         // Preferred wallet service with root prefix payment AID
-        apduServiceInfos.add(createServiceInfoForAidRouting(
-                WALLET_PAYMENT_SERVICE,
-                true,
-                List.of(PREFIX_PAYMENT_AID),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false,
-                true,
-                USER_ID,
-                true,
-                true));
+        apduServiceInfos.add(
+                createServiceInfoForAidRouting(
+                        WALLET_PAYMENT_SERVICE,
+                        true,
+                        List.of(PREFIX_PAYMENT_AID),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        true,
+                        USER_ID,
+                        true,
+                        true));
         // Another service in the same wallet holder package with child prefix AID
-        apduServiceInfos.add(createServiceInfoForAidRouting(
-                WALLET_PAYMENT_SERVICE_2,
-                true,
-                List.of("A0000000041010*"),
-                List.of(CardEmulation.CATEGORY_PAYMENT),
-                false,
-                true,
-                USER_ID,
-                true,
-                true));
+        apduServiceInfos.add(
+                createServiceInfoForAidRouting(
+                        WALLET_PAYMENT_SERVICE_2,
+                        true,
+                        List.of("A0000000041010*"),
+                        List.of(CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        true,
+                        USER_ID,
+                        true,
+                        true));
 
         mRegisteredAidCache.generateUserApduServiceInfoLocked(USER_ID, apduServiceInfos);
         mRegisteredAidCache.generateServiceMapLocked(apduServiceInfos);
@@ -1927,5 +2037,156 @@ public class RegisteredAidCacheTest {
 
         assertNotNull(paymentResolveInfo.defaultService);
         assertEquals(WALLET_PAYMENT_SERVICE, paymentResolveInfo.defaultService.getComponent());
+    }
+
+    @Test
+    public void testUpdateNdefAidRegistered() {
+        supportPrefixAndSubset(true);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
+
+        ApduServiceInfo ndefServiceInfo =
+                createServiceInfoForAidRouting(
+                        FOREGROUND_SERVICE,
+                        true,
+                        List.of(HostEmulationManager.NDEF_V1_AID),
+                        List.of(CardEmulation.CATEGORY_OTHER),
+                        false,
+                        true,
+                        USER_ID,
+                        true);
+
+        mRegisteredAidCache.onServicesUpdated(USER_ID, List.of(ndefServiceInfo));
+        ExtendedMockito.verify(
+                () ->
+                        Settings.Secure.putInt(
+                                eq(mContentResolver),
+                                eq(HostEmulationManager.NDEF_AID_REGISTERED_SETTINGS_KEY),
+                                eq(1)));
+
+        ApduServiceInfo nonNdefServiceInfo =
+                createServiceInfoForAidRouting(
+                        NON_PAYMENT_SERVICE,
+                        true,
+                        List.of(NON_PAYMENT_AID_1),
+                        List.of(CardEmulation.CATEGORY_OTHER),
+                        false,
+                        true,
+                        USER_ID,
+                        true);
+
+        mRegisteredAidCache.onServicesUpdated(USER_ID, List.of(nonNdefServiceInfo));
+        ExtendedMockito.verify(
+                () ->
+                        Settings.Secure.putInt(
+                                eq(mContentResolver),
+                                eq(HostEmulationManager.NDEF_AID_REGISTERED_SETTINGS_KEY),
+                                eq(0)));
+    }
+
+    @Test
+    public void testUpdateNdefAidRegistered_v2Aid() {
+        supportPrefixAndSubset(true);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
+
+        ApduServiceInfo ndefServiceInfo =
+                createServiceInfoForAidRouting(
+                        FOREGROUND_SERVICE,
+                        true,
+                        List.of(HostEmulationManager.NDEF_V2_AID),
+                        List.of(CardEmulation.CATEGORY_OTHER),
+                        false,
+                        true,
+                        USER_ID,
+                        true);
+
+        mRegisteredAidCache.onServicesUpdated(USER_ID, List.of(ndefServiceInfo));
+        assertTrue(mRegisteredAidCache.isNdefRegistrationExist());
+        ExtendedMockito.verify(
+                () ->
+                        Settings.Secure.putInt(
+                                eq(mContentResolver),
+                                eq(HostEmulationManager.NDEF_AID_REGISTERED_SETTINGS_KEY),
+                                eq(1)));
+    }
+
+    @Test
+    public void testIsNdefRegistrationExist_bothAids() {
+        supportPrefixAndSubset(true);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
+
+        ApduServiceInfo ndefServiceInfo =
+                createServiceInfoForAidRouting(
+                        FOREGROUND_SERVICE,
+                        true,
+                        List.of(HostEmulationManager.NDEF_V1_AID, HostEmulationManager.NDEF_V2_AID),
+                        List.of(CardEmulation.CATEGORY_OTHER, CardEmulation.CATEGORY_OTHER),
+                        false,
+                        true,
+                        USER_ID,
+                        true);
+
+        mRegisteredAidCache.onServicesUpdated(USER_ID, List.of(ndefServiceInfo));
+        assertTrue(mRegisteredAidCache.isNdefRegistrationExist());
+    }
+
+    @Test
+    public void testUpdateNdefAidRegisteredLocked_nullContentResolver() {
+        supportPrefixAndSubset(true);
+        when(mContext.getContentResolver()).thenReturn(null);
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
+
+        // Calling updateNdefAidRegisteredLocked when ContentResolver is null should not throw
+        mRegisteredAidCache.updateNdefAidRegisteredLocked();
+    }
+
+    @Test
+    public void testOnTriggerRoutingTableUpdate_ConfiguresRoutingWithoutForce() {
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
+        mRegisteredAidCache.mNfcEnabled = true;
+        mRegisteredAidCache.onTriggerRoutingTableUpdate();
+
+        verify(mAidRoutingManager).configureRouting(any(), eq(false), eq(false));
+    }
+
+    @Test
+    public void testGetRegisteredAidEntries_returnsEmptyListWhenEmpty() {
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
+        List<RegisteredAidCache.RegisteredAidEntry> entries =
+                mRegisteredAidCache.getRegisteredAidEntries();
+        assertNotNull(entries);
+        assertTrue(entries.isEmpty());
+    }
+
+    @Test
+    public void testGetRegisteredAidEntries_returnsCorrectEntries() {
+        mRegisteredAidCache =
+                new RegisteredAidCache(mContext, mWalletRoleObserver, mAidRoutingManager);
+        List<ApduServiceInfo> apduServiceInfos = new ArrayList<>();
+        apduServiceInfos.add(
+                createServiceInfoForAidRouting(
+                        WALLET_PAYMENT_SERVICE,
+                        true,
+                        List.of(PAYMENT_AID_1, PAYMENT_AID_2),
+                        List.of(CardEmulation.CATEGORY_PAYMENT, CardEmulation.CATEGORY_PAYMENT),
+                        false,
+                        true,
+                        USER_ID,
+                        true,
+                        true));
+
+        mRegisteredAidCache.generateUserApduServiceInfoLocked(USER_ID, apduServiceInfos);
+        mRegisteredAidCache.generateServiceMapLocked(apduServiceInfos);
+
+        List<RegisteredAidCache.RegisteredAidEntry> entries =
+                mRegisteredAidCache.getRegisteredAidEntries();
+
+        assertNotNull(entries);
+        assertEquals(2, entries.size());
     }
 }

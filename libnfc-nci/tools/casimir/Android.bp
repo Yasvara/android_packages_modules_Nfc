@@ -24,6 +24,7 @@ genrule {
     visibility: [
         ":__subpackages__",
         "//device/google/cuttlefish:__subpackages__",
+        "//hardware/interfaces/nfc:__subpackages__",
     ],
 }
 
@@ -38,24 +39,44 @@ genrule {
     ],
 }
 
+rust_library_host {
+    name: "libcasimir",
+    crate_name: "casimir",
+    edition: "2021",
+    srcs: [
+        "src/lib.rs",
+        ":casimir_nci_packets_rust_gen",
+        ":casimir_rf_packets_rust_gen",
+    ],
+    rustlibs: [
+        "libanyhow",
+        "libbytes",
+        "libfutures",
+        "liblog_rust",
+        "libpdl_runtime",
+        "libtokio",
+    ],
+    visibility: [
+        ":__subpackages__",
+        "//device/google/cuttlefish:__subpackages__",
+        "//tools/netsim:__subpackages__",
+    ],
+}
+
 rust_binary_host {
     name: "casimir",
     crate_name: "casimir",
     edition: "2021",
     srcs: [
         "src/main.rs",
-        ":casimir_nci_packets_rust_gen",
-        ":casimir_rf_packets_rust_gen",
     ],
     rustlibs: [
         "libanyhow",
         "libargh",
-        "libbytes",
+        "libcasimir",
+        "libcommand_fds",
         "libenv_logger",
-        "libfutures",
         "liblog_rust",
-        "libpdl_runtime",
-        "librustutils",
         "libtokio",
     ],
     visibility: ["//device/google/cuttlefish:__subpackages__"],
@@ -65,19 +86,16 @@ rust_test_host {
     name: "casimir_tests",
     crate_name: "casimir_tests",
     srcs: [
-        "src/main.rs",
+        "src/lib.rs",
         ":casimir_nci_packets_rust_gen",
         ":casimir_rf_packets_rust_gen",
     ],
     rustlibs: [
         "libanyhow",
-        "libargh",
         "libbytes",
-        "libenv_logger",
         "libfutures",
         "liblog_rust",
         "libpdl_runtime",
-        "librustutils",
         "libtokio",
     ],
 }

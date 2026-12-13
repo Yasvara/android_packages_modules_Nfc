@@ -53,11 +53,4 @@ libnfc_nci_default_conf_prebuilt_etc {
         },
     },
     filename: "libnfc-nci.conf",
-    visibility: [
-        "//packages/modules/Nfc/apex",
-        "//packages/modules/Nfc/NfcNci/nci/jni",
-        "//packages/modules/Nfc/NfcNci/apex",
-        "//packages/modules/Nfc/NfcNci",
-        "//vendor:__subpackages__",
-    ],
 }

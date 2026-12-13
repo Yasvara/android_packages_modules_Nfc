@@ -47,7 +47,7 @@ std::string getFilenameForBlock(const unsigned block) {
 **                  NULL otherwise
 **
 *******************************************************************************/
-extern void* nfa_mem_co_alloc(uint32_t num_bytes) { return malloc(num_bytes); }
+extern void* nfa_mem_co_alloc(uint32_t num_bytes) { return calloc(1, num_bytes); }
 
 /*******************************************************************************
 **
@@ -174,7 +174,7 @@ void delete_stack_non_volatile_store(bool forceDelete) {
   if ((firstTime == false) && (forceDelete == false)) return;
   firstTime = false;
 
-  LOG(VERBOSE) << StringPrintf("%s", __func__);
+  LOG(VERBOSE) << __func__;
 
   if (remove(getFilenameForBlock(DH_NV_BLOCK).c_str())) {
     LOG(ERROR) << StringPrintf(
@@ -214,7 +214,7 @@ void delete_stack_non_volatile_store(bool forceDelete) {
 **
 *******************************************************************************/
 void verify_stack_non_volatile_store() {
-  LOG(VERBOSE) << StringPrintf("%s", __func__);
+  LOG(VERBOSE) << __func__;
 
   const std::vector<unsigned> verify_blocks = {DH_NV_BLOCK, HC_F2_NV_BLOCK,
                                                HC_F3_NV_BLOCK, HC_F4_NV_BLOCK,

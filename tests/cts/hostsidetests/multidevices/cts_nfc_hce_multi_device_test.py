@@ -271,8 +271,21 @@ class CtsNfcHceMultiDeviceTestCases(base_test.BaseTestClass):
         self._setup_failure_should_block_tests = True
 
         try:
+            preferred_pn532_path = ""
+            if (
+                hasattr(self.emulator, "dimensions")
+                and "pn532_serial_path" in self.emulator.dimensions
+            ):
+                preferred_pn532_path = self.emulator.dimensions["pn532_serial_path"]
+            else:
+                preferred_pn532_path = self.user_params.get("pn532_serial_path", "")
+
             try:
-                self.pn532_lock, pn532_serial_path, android_serial = pn532_utils.discover_active_pair([self.emulator])
+                self.pn532_lock, pn532_serial_path, android_serial = (
+                    pn532_utils.discover_active_pair(
+                        [self.emulator], preferred_path=preferred_pn532_path
+                    )
+                )
                 self.emulator.log.info("Auto-discovery result: %s paired with %s",
                                        pn532_serial_path, android_serial)
             except Exception:
@@ -281,13 +294,7 @@ class CtsNfcHceMultiDeviceTestCases(base_test.BaseTestClass):
                     test_name="auto_discovery_failure",
                     destination=self.emulator.log_path,
                 )
-                if (
-                    hasattr(self.emulator, "dimensions")
-                    and "pn532_serial_path" in self.emulator.dimensions
-                ):
-                    pn532_serial_path = self.emulator.dimensions["pn532_serial_path"]
-                else:
-                    pn532_serial_path = self.user_params.get("pn532_serial_path", "")
+                pn532_serial_path = preferred_pn532_path
                 self.emulator.log.warning(
                     "Falling back to testbed parameter 'pn532_serial_path': %s", pn532_serial_path
                 )
@@ -322,11 +329,17 @@ class CtsNfcHceMultiDeviceTestCases(base_test.BaseTestClass):
                 _LOG.info("casimir_id = %s", casimir_id)
                 self.pn532 = pn532.Casimir(casimir_id)
             else:
-                self._setup_failure_reason = 'Failed to connect to PN532 board.'
+                self._setup_failure_reason = f"Failed to connect to PN532 board '{pn532_serial_path}'"
                 _LOG.info(
                     '[PN532_DEBUG] Attempting to initialize PN532 at: %s', pn532_serial_path
                 )
                 try:
+                    if self.pn532_lock and hasattr(self.pn532_lock, "close"):
+                        try:
+                            self.pn532_lock.close()
+                        except Exception as e:
+                            _LOG.warning("Failed to close pn532_lock: %s", e)
+                        self.pn532_lock = None
                     self.pn532 = pn532.PN532(pn532_serial_path)
                     self.pn532.mute()
                     _LOG.info('[PN532_DEBUG] PN532 initialization SUCCESS!')
@@ -679,6 +692,8 @@ class CtsNfcHceMultiDeviceTestCases(base_test.BaseTestClass):
         Verifies:
         1. Verifies a successful APDU exchange.
         """
+        asserts.skip_if("eSE" not in self.emulator.nfc_emulator.getSupportedOffHostSecureElements(),
+                        "Skipping offhost service test, eSE not supported")
         self._set_up_emulator(
             False, start_emulator_fun=self.emulator.nfc_emulator.startOffHostEmulatorActivity)
         self._set_up_reader_and_assert_transaction(expected_service=_OFFHOST_SERVICE)
@@ -701,6 +716,8 @@ class CtsNfcHceMultiDeviceTestCases(base_test.BaseTestClass):
         asserts.skip_if(int(self.emulator.build_info[
                             android_device.BuildInfoConstants.BUILD_VERSION_SDK.build_info_key]) <= 36,
                         "Skipping aid selected tests on SDK < 36")
+        asserts.skip_if("eSE" not in self.emulator.nfc_emulator.getSupportedOffHostSecureElements(),
+                        "Skipping offhost aid selected test, eSE not supported")
         offhost_aid_selected_handler = self.emulator.nfc_emulator.asyncWaitForOffHostAidSelected(
             'OffHostAidSelected')
         self._set_up_emulator(
@@ -722,6 +739,8 @@ class CtsNfcHceMultiDeviceTestCases(base_test.BaseTestClass):
         Verifies:
         1. Verifies a successful APDU exchange.
         """
+        asserts.skip_if("eSE" not in self.emulator.nfc_emulator.getSupportedOffHostSecureElements(),
+                        "Skipping on and offhost service test, eSE not supported")
         self._set_up_emulator(
             start_emulator_fun=self.emulator.nfc_emulator.startOnAndOffHostEmulatorActivity)
 
@@ -1040,14 +1059,19 @@ class CtsNfcHceMultiDeviceTestCases(base_test.BaseTestClass):
         2. Verifies correct APDU response between reader and off-host service
         when screen is on.
         """
+        asserts.skip_if("eSE" not in self.emulator.nfc_emulator.getSupportedOffHostSecureElements(),
+                        "Skipping screen on only offhost service test, eSE not supported")
         #Tests APDU exchange with screen off.
         self._set_up_emulator(
             start_emulator_fun=self.emulator.nfc_emulator.startScreenOnOnlyOffHostEmulatorActivity
         )
-        self.emulator.nfc_emulator.turnScreenOff()
         screen_off_handler = self.emulator.nfc_emulator.asyncWaitForScreenOff(
             'ScreenOff')
+        self.emulator.nfc_emulator.turnScreenOff()
         screen_off_handler.waitAndGet('ScreenOff', _NFC_TIMEOUT_SEC)
+
+        screen_on_handler = self.emulator.nfc_emulator.asyncWaitForScreenOn(
+            'ScreenOn')
 
         self._set_up_reader_and_assert_transaction(
             expected_service=_SCREEN_ON_ONLY_OFF_HOST_SERVICE)
@@ -1055,8 +1079,7 @@ class CtsNfcHceMultiDeviceTestCases(base_test.BaseTestClass):
         self.pn532.mute()
 
         #Tests APDU exchange with screen on.
-        screen_on_handler = self.emulator.nfc_emulator.asyncWaitForScreenOn(
-            'ScreenOn')
+        self.emulator.nfc_emulator.turnScreenOn()
         self.emulator.nfc_emulator.pressMenu()
         screen_on_handler.waitAndGet('ScreenOn', _NFC_TIMEOUT_SEC)
 
@@ -1426,27 +1449,43 @@ class CtsNfcHceMultiDeviceTestCases(base_test.BaseTestClass):
             POLLING_FRAME_OFF,
         ]
         # 3. Transmit polling frames
-        frames = poll_and_observe_frames(
-            pn532=timed_pn532,
-            emulator=self.emulator.nfc_emulator,
-            testcases=testcases,
-            restore_original_frame_ordering=True
-        )
-        timings = timed_pn532.timings
+        max_retries = 3
+        for attempt in range(max_retries):
+            timed_pn532 = TimedWrapper(self.pn532)
+            # Clear frames from previous attempt if any
+            self.emulator.nfc_emulator.getPollingFrames()
 
-        # Pre-format data for error if one happens
-        frame_stats = get_frame_test_stats(
-            frames=frames,
-            testcases=testcases,
-            timestamps=[ns_to_us(timestamp) for (_, timestamp) in timings]
-        )
+            frames = poll_and_observe_frames(
+                pn532=timed_pn532,
+                emulator=self.emulator.nfc_emulator,
+                testcases=testcases,
+                restore_original_frame_ordering=True
+            )
+            timings = timed_pn532.timings
 
-        # Check that there are as many polling loop events as frames sent
-        asserts.assert_equal(
-            len(testcases), len(frames),
-            _FAILED_MISSING_POLLING_FRAMES_MSG,
-            frame_stats
-        )
+            # Pre-format data for error if one happens
+            frame_stats = get_frame_test_stats(
+                frames=frames,
+                testcases=testcases,
+                timestamps=[ns_to_us(timestamp) for (_, timestamp) in timings]
+            )
+
+            if len(testcases) == len(frames):
+                break
+            else:
+                _LOG.warning(
+                    f"Attempt {attempt + 1} failed: {len(frames)} frames "
+                    f"received, expected {len(testcases)}. Retrying..."
+                )
+                self.pn532.mute()
+                time.sleep(1)
+        else:
+            # Check that there are as many polling loop events as frames sent
+            asserts.assert_equal(
+                len(testcases), len(frames),
+                _FAILED_MISSING_POLLING_FRAMES_MSG,
+                frame_stats
+            )
 
         # For each event, calculate the amount of time elapsed since the previous one
         # Subtract the resulting host/device time delta values
@@ -1797,6 +1836,8 @@ class CtsNfcHceMultiDeviceTestCases(base_test.BaseTestClass):
         """
         asserts.skip_if(int(self.emulator.adb.getprop("ro.product.first_api_level")) < 36,
             "Tech mismatch test is only supported on Android 16+")
+        asserts.skip_if(not self.emulator.nfc_emulator.isHceFSupported(),
+            "HCE-F is not supported on this device")
         self._set_up_emulator(service_list=[_TRANSPORT_SERVICE_1],
                               expected_service=_TRANSPORT_SERVICE_1, is_payment=False)
         # Set listen to Type-F

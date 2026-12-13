@@ -149,7 +149,7 @@ static bool sCheckNdefEventNotified = false;
 **
 *******************************************************************************/
 void nativeNfcTag_abortWaits() {
-  LOG(DEBUG) << StringPrintf("%s", __func__);
+  LOG(DEBUG) << __func__;
   {
     SyncEventGuard g(sReadEvent);
     sReadEvent.notifyOne();
@@ -335,7 +335,16 @@ static jbyteArray nativeNfcTag_doRead(JNIEnv* e, jobject) {
       SyncEventGuard g(sReadEvent);
       sIsReadingNdefMessage = true;
       status = NFA_RwReadNDef();
-      sReadEvent.wait();  // wait for NFA_READ_CPLT_EVT
+      int timeout = NfcConfig::getUnsigned(NAME_TAG_READ_EVT_TIMEOUT, 0);
+      if (gIsDtaEnabled == false && timeout != 0) {
+        if (!sReadEvent.wait(timeout)) {  // wait for NFA_READ_CPLT_EVT
+          LOG(ERROR) << StringPrintf("%s: Timeout reading tag NDEF content", __func__);
+          sReadDataLen = 0;
+        }
+      } else {
+        // Allow unlimited time for NFC Forum test on long contents
+        sReadEvent.wait();  // wait for NFA_READ_CPLT_EVT
+      }
     }
     sIsReadingNdefMessage = false;
 
@@ -609,7 +618,9 @@ static jint nativeNfcTag_doConnect(JNIEnv*, jobject, jint targetIdx,
     intfType = NFA_INTERFACE_ISO_DEP;
   }
 
-  retCode = reSelect(intfType, force);
+  // force=true means force reconnect (fSwitchIfNeeded=false).
+  // force=false means switch only if needed (fSwitchIfNeeded=true).
+  retCode = reSelect(intfType, !force);
   if (retCode == STATUS_CODE_TARGET_LOST) sIsISODepActivatedByApp = false;
 
   // Check we are connected to requested protocol/tech
@@ -642,18 +653,30 @@ TheEnd:
 **
 ** Description:     Deactivates the tag and re-selects it with the specified
 **                  rf interface.
+**                  fSwitchIfNeeded:
+**                    - If true: Only perform a switch if the requested
+**                      interface
+**                      or protocol differs from the current state.
+**                    - If false: Force a full deactivation and reactivation
+**                      cycle regardless of the current state.
 **
 ** Returns:         status code, 0 on success, 1 on failure,
 **                  146 (defined in service) on tag lost
 **
 *******************************************************************************/
 static int reSelect(tNFA_INTF_TYPE rfInterface, bool fSwitchIfNeeded) {
-  LOG(DEBUG) << StringPrintf("%s: enter; rf intf = 0x%x, current intf = 0x%x",
-                             __func__, rfInterface, sCurrentRfInterface);
+  LOG(DEBUG) << StringPrintf(
+      "%s: enter; rf intf = 0x%x, current intf = 0x%x, "
+      "req protocol = 0x%x, active protocol = 0x%x",
+      __func__, rfInterface, sCurrentRfInterface,
+      sCurrentConnectedTargetProtocol, sCurrentActivatedProtocl);
   sRfInterfaceMutex.lock();
 
-  if (fSwitchIfNeeded && (rfInterface == sCurrentRfInterface)) {
-    // already in the requested interface
+  // If fSwitchIfNeeded is true, we only switch if the interface or protocol
+  // is different. If fSwitchIfNeeded is false, we force a reconnect.
+  if (fSwitchIfNeeded && (rfInterface == sCurrentRfInterface) &&
+      (sCurrentConnectedTargetProtocol == sCurrentActivatedProtocl)) {
+    // already in the requested interface and protocol
     sRfInterfaceMutex.unlock();
     return 0;  // success
   }
@@ -671,6 +694,12 @@ static int reSelect(tNFA_INTF_TYPE rfInterface, bool fSwitchIfNeeded) {
   int rVal = 1;
 
   do {
+    // if tag has shutdown, abort this method
+    if (NfcTag::getInstance().isNdefDetectionTimedOut()) {
+      LOG(DEBUG) << StringPrintf("%s: ndef detection timeout; break", __func__);
+      rVal = STATUS_CODE_TARGET_LOST;
+      break;
+    }
     if ((sCurrentRfInterface == NFA_INTERFACE_FRAME) &&
         (NFC_GetNCIVersion() >= NCI_VERSION_2_0)) {
       {
@@ -790,6 +819,10 @@ static int reSelect(tNFA_INTF_TYPE rfInterface, bool fSwitchIfNeeded) {
   gIsSelectingRfInterface = false;
   sRfInterfaceMutex.unlock();
   natTag.setReselect(FALSE);
+  if (NfcTag::getInstance().getActivationState() == NfcTag::Idle) {
+    LOG(WARNING) << StringPrintf("%s: Tag idle at end of reselect", __func__);
+    NfcTag::getInstance().resetTechnologies();
+  }
   LOG(DEBUG) << StringPrintf("%s: exit; status=%d", __func__, rVal);
   return rVal;
 }
@@ -909,6 +942,7 @@ jboolean nativeNfcTag_doDisconnect(JNIEnv*, jobject) {
   }
 
 TheEnd:
+  NfcTag::getInstance().resetTechnologies();
   sIsDisconnecting = false;
   LOG(DEBUG) << StringPrintf("%s: exit", __func__);
   return (nfaStat == NFA_STATUS_OK) ? JNI_TRUE : JNI_FALSE;
@@ -1285,8 +1319,12 @@ static jint nativeNfcTag_doCheckNdef(JNIEnv* e, jobject o, jintArray ndefInfo) {
   LOG(DEBUG) << StringPrintf("%s: wait for check NDEF completion", __func__);
   {
     SyncEventGuard g(sCheckNdefEvent);
-    if (!sCheckNdefEventNotified &&
-        sCheckNdefEvent.wait(15000) == false)  // if timeout occurred
+    int timeout = NfcConfig::getUnsigned(NAME_TAG_PROCEDURE_TIMEOUT, 15000);
+    if (!sCheckNdefEventNotified && gIsDtaEnabled) {
+      // Wait indefinitely in NFC Forum test mode.
+      sCheckNdefEvent.wait();
+    } else if ((!sCheckNdefEventNotified) &&
+               (sCheckNdefEvent.wait(timeout) == false))  // if timeout occurred
     {
       LOG(ERROR) << StringPrintf("%s: timeout waiting for CheckNdefEvent",
                                  __func__);
@@ -1382,7 +1420,7 @@ void nativeNfcTag_doPresenceCheckResult(tNFA_STATUS status) {
 **
 *******************************************************************************/
 static jboolean nativeNfcTag_doPresenceCheck(JNIEnv*, jobject) {
-  LOG(DEBUG) << StringPrintf("%s", __func__);
+  LOG(DEBUG) << __func__;
   tNFA_STATUS status = NFA_STATUS_OK;
   bool isPresent = false;
   if (sIsDisabling) {
@@ -1616,7 +1654,7 @@ static jboolean nativeNfcTag_doIsIsoDepNdefFormatable(JNIEnv* e, jobject o,
                                                       jbyteArray pollBytes,
                                                       jbyteArray actBytes) {
   uint8_t uidFake[] = {0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0};
-  LOG(DEBUG) << StringPrintf("%s", __func__);
+  LOG(DEBUG) << __func__;
   jbyteArray uidArray = e->NewByteArray(8);
   e->SetByteArrayRegion(uidArray, 0, 8, (jbyte*)uidFake);
   return nativeNfcTag_doIsNdefFormatable(e, o, 0, uidArray, pollBytes,
@@ -1714,7 +1752,7 @@ static jboolean nativeNfcTag_doMakeReadonly(JNIEnv* e, jobject o, jbyteArray) {
     return JNI_FALSE;
   }
 
-  LOG(DEBUG) << StringPrintf("%s", __func__);
+  LOG(DEBUG) << __func__;
 
   /* Create the make_readonly semaphore */
   if (sem_init(&sMakeReadonlySem, 0, 0) == -1) {
@@ -1777,7 +1815,7 @@ TheEnd:
 // register a callback to receive NDEF message from the tag
 // from the NFA_NDEF_DATA_EVT;
 void nativeNfcTag_registerNdefTypeHandler() {
-  LOG(DEBUG) << StringPrintf("%s", __func__);
+  LOG(DEBUG) << __func__;
   sNdefTypeHandlerHandle = NFA_HANDLE_INVALID;
   NFA_RegisterNDefTypeHandler(TRUE, NFA_TNF_DEFAULT, (uint8_t*)"", 0,
                               ndefHandlerCallback);
@@ -1793,7 +1831,7 @@ void nativeNfcTag_registerNdefTypeHandler() {
 **
 *******************************************************************************/
 void nativeNfcTag_deregisterNdefTypeHandler() {
-  LOG(DEBUG) << StringPrintf("%s", __func__);
+  LOG(DEBUG) << __func__;
   NFA_DeregisterNDefTypeHandler(sNdefTypeHandlerHandle);
   sNdefTypeHandlerHandle = NFA_HANDLE_INVALID;
 }
@@ -1859,7 +1897,7 @@ static JNINativeMethod gMethods[] = {
 **
 *******************************************************************************/
 int register_com_android_nfc_NativeNfcTag(JNIEnv* e) {
-  LOG(DEBUG) << StringPrintf("%s", __func__);
+  LOG(DEBUG) << __func__;
   return jniRegisterNativeMethods(e, gNativeNfcTagClassName, gMethods,
                                   NELEM(gMethods));
 }

@@ -781,6 +781,11 @@ void GKI_delay(uint32_t timeout) {
 uint8_t GKI_send_event(uint8_t task_id, uint16_t event) {
   /* use efficient coding to avoid pipeline stalls */
   if (task_id < GKI_MAX_TASKS) {
+    GKI_disable();
+    if (gki_cb.com.OSRdyTbl[task_id] == TASK_DEAD) {
+      GKI_enable();
+      return (GKI_FAILURE);
+    }
     /* protect OSWaitEvt[task_id] from manipulation in GKI_wait() */
     pthread_mutex_lock(&gki_cb.os.thread_evt_mutex[task_id]);
 
@@ -790,6 +795,8 @@ uint8_t GKI_send_event(uint8_t task_id, uint16_t event) {
     pthread_cond_signal(&gki_cb.os.thread_evt_cond[task_id]);
 
     pthread_mutex_unlock(&gki_cb.os.thread_evt_mutex[task_id]);
+
+    GKI_enable();
 
     return (GKI_SUCCESS);
   }
@@ -1164,7 +1171,7 @@ void GKI_exit_task(uint8_t task_id) {
 **
 *******************************************************************************/
 void GKI_sched_lock(void) {
-  LOG(VERBOSE) << StringPrintf("%s", __func__);
+  LOG(VERBOSE) << __func__;
   GKI_disable();
   return;
 }
@@ -1184,7 +1191,7 @@ void GKI_sched_lock(void) {
 **
 *******************************************************************************/
 void GKI_sched_unlock(void) {
-  LOG(VERBOSE) << StringPrintf("%s", __func__);
+  LOG(VERBOSE) << __func__;
   GKI_enable();
 }
 

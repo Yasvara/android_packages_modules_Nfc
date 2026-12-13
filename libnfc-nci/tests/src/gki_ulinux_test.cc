@@ -26,7 +26,7 @@
 
 uint32_t TASK_A(__attribute__((unused)) uint32_t arg) {
   uint16_t event;
-  while (true) {
+  while (gki_cb.com.OSRdyTbl[NFC_TASK] != TASK_DEAD) {
     event = GKI_wait(0xFFFF, 0);
     if (event) {
       break;
@@ -40,7 +40,17 @@ uint32_t TASK_B(__attribute__((unused)) uint32_t arg) {
 }
 class GkiUlinuxTest : public ::testing::Test {
  protected:
-  void SetUp() override { GKI_init(); }
+  void SetUp() override {
+    for (int i = 0; i < GKI_MAX_TASKS; i++) {
+      gki_cb.com.OSRdyTbl[i] = TASK_DEAD;
+    }
+    GKI_init();
+  }
+  void TearDown() override {
+    for (int i = 0; i < GKI_MAX_TASKS; i++) {
+      gki_cb.com.OSRdyTbl[i] = TASK_DEAD;
+    }
+  }
 };
 
 TEST_F(GkiUlinuxTest, Task) {
@@ -68,4 +78,30 @@ TEST_F(GkiUlinuxTest, Memory) {
   GKI_register_mempool(p_mem);
   GKI_os_free(p_mem);
   GKI_exception(GKI_ERROR_BUF_SIZE_ZERO, "getbuf: Size is zero");
+}
+
+TEST_F(GkiUlinuxTest, SendEventDeadTask) {
+  gki_cb.com.OSRdyTbl[NFC_TASK] = TASK_DEAD;
+  EXPECT_EQ(GKI_send_event(NFC_TASK, NFC_TASK_EVT_TRANSPORT_READY),
+            GKI_FAILURE);
+  EXPECT_EQ(GKI_isend_event(NFC_TASK, NFC_TASK_EVT_TRANSPORT_READY),
+            GKI_FAILURE);
+
+  // Test after task creation and exit
+  GKI_create_task((TASKPTR)TASK_A, NFC_TASK, (int8_t*)"TASK_A", nullptr, 0,
+                  (pthread_cond_t*)nullptr, nullptr);
+  GKI_send_event(NFC_TASK, EVENT_MASK(GKI_SHUTDOWN_EVT));
+  pthread_join(gki_cb.os.thread_id[NFC_TASK], nullptr);
+  GKI_exit_task(NFC_TASK);
+  EXPECT_EQ(GKI_send_event(NFC_TASK, NFC_TASK_EVT_TRANSPORT_READY),
+            GKI_FAILURE);
+  EXPECT_EQ(GKI_isend_event(NFC_TASK, NFC_TASK_EVT_TRANSPORT_READY),
+            GKI_FAILURE);
+}
+
+TEST_F(GkiUlinuxTest, SendEventInvalidTask) {
+  EXPECT_EQ(GKI_send_event(GKI_MAX_TASKS, NFC_TASK_EVT_TRANSPORT_READY),
+            GKI_FAILURE);
+  EXPECT_EQ(GKI_isend_event(GKI_MAX_TASKS + 1, NFC_TASK_EVT_TRANSPORT_READY),
+            GKI_FAILURE);
 }

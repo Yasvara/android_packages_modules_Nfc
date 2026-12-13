@@ -24,6 +24,8 @@
 #include <nativehelper/ScopedUtfChars.h>
 #include <semaphore.h>
 
+#include <vector>
+
 #include "HciEventManager.h"
 #include "JavaClassConstants.h"
 #include "NativeWlcManager.h"
@@ -87,6 +89,7 @@ extern void updateNfcID0Param(uint8_t* nfcID0);
 ** public variables and functions
 **
 *****************************************************************************/
+static std::shared_ptr<NfcAdaptation> gNfcAdaptation;
 bool gActivated = false;
 bool sIsRecovering = false;
 SyncEvent gDeactivatedEvent;
@@ -120,7 +123,7 @@ jmethodID gCachedNfcManagerOnRestartRfDiscovery;
 jmethodID gCachedNfcManagerOnObserveModeDisabledInFirmware;
 jmethodID gCachedNfcManagerOnObserveModeEnabledInFirmware;
 jmethodID gCachedNfcManagerNotifyEndpointRemoved;
-jmethodID gCachedNfcManagerNotifyTZNfcSecureZoneReported;
+jmethodID gCachedNfcManagerOnDisabledNfcee;
 
 const char* gNativeNfcTagClassName = "com/android/nfc/dhimpl/NativeNfcTag";
 const char* gNativeNfcManagerClassName =
@@ -158,7 +161,7 @@ bool sIsDisabling = false;
 static bool sRfEnabled = false;   // whether RF discovery is enabled
 static bool sSeRfActive = false;  // whether RF with SE is likely active
 static bool sReaderModeEnabled = false;  // whether we're only reading tags, not allowing card emu
-static bool sAbortConnlessWait = false;
+[[maybe_unused]] static bool sAbortConnlessWait = false;
 static jint sLfT3tMax = 0;
 static bool sRoutingInitialized = false;
 static bool sIsAlwaysPolling = false;
@@ -175,6 +178,7 @@ static bool sIsShuttingDown = false;
 #define DEFAULT_DISCOVERY_DURATION 500
 #define READER_MODE_DISCOVERY_DURATION 200
 #define FLAG_SET_DEFAULT_TECH 0x40000000
+#define FLAG_RESET_DEFAULT_TECH 0x20000000
 #define DEFAULT_MAX_POLLING_WAIT_TIME 5000
 
 static void nfaConnectionCallback(uint8_t event, tNFA_CONN_EVT_DATA* eventData);
@@ -216,8 +220,9 @@ static int sPrevScreenStateMask = NFA_SCREEN_STATE_UNKNOWN;
 bool gIsDtaEnabled = false;
 static bool gObserveModeEnabled = false;
 static int gPartialInitMode = ENABLE_MODE_DEFAULT;
+static int16_t sMaxPollingWaitTime = DEFAULT_MAX_POLLING_WAIT_TIME;
 Mutex gMutexConfig;
-static jboolean nfcManager_doDeinitialize(JNIEnv*, jobject);
+static Mutex sDiscoveryMutex;
 /////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////
 
@@ -251,6 +256,12 @@ void initializeDisableAlwaysOnNfceePowerAndLinkConf() {
 
   LOG(DEBUG) << __func__ << ": Always on set NFCEE_POWER_AND_LINK_CONF="
              << disable_always_on_nfcee_power_and_link_conf;
+}
+
+void initializeMaxPollingWaitTime() {
+  sMaxPollingWaitTime =
+      NfcConfig::getUnsigned(NAME_MAX_POLLING_WAIT_TIME, DEFAULT_MAX_POLLING_WAIT_TIME);
+  LOG(DEBUG) << __func__ << ": Max Polling Wait Time=" << sMaxPollingWaitTime;
 }
 
 }  // namespace
@@ -690,7 +701,7 @@ static void nfaConnectionCallback(uint8_t connEvent,
                                       eventData->data.len);
       break;
     case NFA_RW_INTF_ERROR_EVT:
-      LOG(DEBUG) << StringPrintf("%s: NFC_RW_INTF_ERROR_EVT", __func__);
+      LOG(DEBUG) << StringPrintf("%s: NFA_RW_INTF_ERROR_EVT", __func__);
       nativeNfcTag_notifyRfTimeout();
       nativeNfcTag_doReadCompleted(NFA_STATUS_TIMEOUT);
       break;
@@ -790,6 +801,7 @@ static jboolean nfcManager_initNativeStruc(JNIEnv* e, jobject o) {
   initializeRecoveryOption();
   initializeNfceePowerAndLinkConf();
   initializeDisableAlwaysOnNfceePowerAndLinkConf();
+  initializeMaxPollingWaitTime();
   LOG(DEBUG) << StringPrintf("%s: enter", __func__);
 
   nfc_jni_native_data* nat =
@@ -875,14 +887,14 @@ static jboolean nfcManager_initNativeStruc(JNIEnv* e, jobject o) {
   gCachedNfcManagerOnRestartRfDiscovery =
       e->GetMethodID(cls.get(), "onRestartRfDiscovery", "()V");
 
-  gCachedNfcManagerNotifyTZNfcSecureZoneReported =
-      e->GetMethodID(cls.get(), "notifyTZNfcSecureZoneReported", "()V");
-
   gCachedNfcManagerOnObserveModeDisabledInFirmware =
       e->GetMethodID(cls.get(), "onObserveModeDisabledInFirmware", "(I[B)V");
 
   gCachedNfcManagerOnObserveModeEnabledInFirmware =
       e->GetMethodID(cls.get(), "onObserveModeEnabledInFirmware", "()V");
+
+  gCachedNfcManagerOnDisabledNfcee =
+      e->GetMethodID(cls.get(), "onDisabledNfcee", "()V");
 
   if (nfc_jni_cache_object(e, gNativeNfcTagClassName, &(nat->cached_NfcTag)) ==
       -1) {
@@ -1118,25 +1130,6 @@ void nfaDeviceManagementCallback(uint8_t dmEvent,
       SyncEventGuard guard(sNfaSetPowerSubState);
       sNfaSetPowerSubState.notifyOne();
     } break;
-
-    case NFA_DM_TZ_SECURE_ZONE_DISABLE_NFC_EVT: /*TZ Secure Zone entry event to Disable NFC*/ {
-     LOG(DEBUG) << StringPrintf("%s: NFA_DM_TZ_SECURE_ZONE_DISABLE_NFC_EVT; received from TZ and disabling NFC", __func__);
-      struct nfc_jni_native_data* nat = getNative(NULL, NULL);
-      JNIEnv* t = NULL;
-      ScopedAttach attach(nat->vm, &t);
-      if (t == NULL) {
-        LOG(ERROR) << StringPrintf("%s; jni env is null, crashing NFC service", __func__);
-//PowerSwitch::getInstance().initialize(PowerSwitch::UNKNOWN_LEVEL);
-        //////////////////////////////////////////////
-        // crash the NFC service process so it can restart automatically
-        abort();
-        //////////////////////////////////////////////
-      } else {
-        t->CallVoidMethod(nat->manager,
-                               android::gCachedNfcManagerNotifyTZNfcSecureZoneReported);
-      }
-    } break;
-
     default:
       LOG(DEBUG) << StringPrintf("%s: unhandled event", __func__);
       break;
@@ -1182,29 +1175,32 @@ static jboolean nfcManager_routeAid(JNIEnv* e, jobject, jbyteArray aid,
                                     jint route, jint aidInfo, jint power) {
   if (sIsShuttingDown || sIsRecovering || sIsDisabling || !sIsNfaEnabled)
     return false;
-  uint8_t* buf;
-  size_t bufLen;
   if (sIsDisabling || !sIsNfaEnabled) {
     return false;
   }
 
   if (aid == NULL) {
-    buf = NULL;
-    bufLen = 0;
-    return RoutingManager::getInstance().addAidRouting(buf, bufLen, route,
-                                                       aidInfo, power);
+    return RoutingManager::getInstance().addAidRouting(NULL, 0, route, aidInfo,
+                                                       power);
   }
   ScopedByteArrayRO bytes(e, aid);
-  buf = const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(&bytes[0]));
-  bufLen = bytes.size();
+  std::vector<uint8_t> aid_vec;
+  const uint8_t* jniBuf = reinterpret_cast<const uint8_t*>(&bytes[0]);
+  aid_vec.assign(jniBuf, jniBuf + bytes.size());
   if (NfcConfig::hasKey(NAME_DEFAULT_NDEF_NFCEE_ROUTE)) {
     if (route == (int)NfcConfig::getUnsigned(NAME_DEFAULT_NDEF_NFCEE_ROUTE)) {
-      NativeT4tNfcee::getInstance().checkAndUpdateT4TAid(buf,
-                                                         (uint8_t*)&bufLen);
+      NativeT4tNfcee::getInstance().checkAndUpdateT4TAid(aid_vec);
     }
   }
-  return RoutingManager::getInstance().addAidRouting(buf, bufLen, route,
-                                                     aidInfo, power);
+  // Limit the AID size to 0xFF (255 bytes) because
+  // RoutingManager::addAidRouting takes the AID length as a uint8_t. This
+  // prevents integer truncation.
+  if (aid_vec.size() > 0xFF) {
+    return false;
+  }
+  return RoutingManager::getInstance().addAidRouting(
+      aid_vec.empty() ? nullptr : aid_vec.data(), aid_vec.size(), route,
+      aidInfo, power);
 }
 
 /*******************************************************************************
@@ -1254,6 +1250,7 @@ static jboolean nfcManager_unrouteAid(JNIEnv* e, jobject, jbyteArray aid) {
 static jint nfcManager_commitRouting(JNIEnv* e, jobject) {
   if (sIsShuttingDown || sIsRecovering || sIsDisabling || !sIsNfaEnabled)
     return -1;
+  AutoMutex lock(sDiscoveryMutex);
   if (sRfEnabled) {
     /*Update routing table only in Idle state.*/
     startRfDiscovery(false);
@@ -1265,11 +1262,27 @@ static jint nfcManager_commitRouting(JNIEnv* e, jobject) {
 }
 
 void static nfaVSCallback(uint8_t event, uint16_t param_len, uint8_t* p_param) {
+  if (param_len > 0 && p_param == nullptr) {
+    LOG(ERROR) << StringPrintf("%s: Null parameter pointer with length %d",
+                              __func__, param_len);
+    return;
+  }
   switch (event & NCI_OID_MASK) {
     case NCI_MSG_PROP_ANDROID: {
+      if (param_len < 4) {
+        LOG(ERROR) << StringPrintf("%s: Android proprietary packet too short (len %d)",
+                                  __func__, param_len);
+        return;
+      }
       uint8_t android_sub_opcode = p_param[3];
       switch (android_sub_opcode) {
         case NCI_QUERY_ANDROID_PASSIVE_OBSERVE: {
+          if (param_len < 6) {
+            LOG(ERROR) << StringPrintf(
+                "%s: Packet truncated for NCI_QUERY_ANDROID_PASSIVE_OBSERVE (len %d)",
+                __func__, param_len);
+            return;
+          }
           gObserveModeEnabled = p_param[5];
           LOG(INFO) << StringPrintf("%s: Query Observe mode state is %s",
                                     __func__,
@@ -1280,6 +1293,11 @@ void static nfaVSCallback(uint8_t event, uint16_t param_len, uint8_t* p_param) {
         case NCI_ANDROID_PASSIVE_OBSERVE:
         case NCI_ANDROID_SET_TECH_A_POLLING_LOOP_ANNOTATION:
         case NCI_ANDROID_SET_PASSIVE_OBSERVER_EXIT_FRAME: {
+          if (param_len < 5) {
+            LOG(ERROR) << StringPrintf("%s: Packet truncated for cmd %x (len %d)",
+                                      __func__, android_sub_opcode, param_len);
+            return;
+          }
           gVSCmdStatus = p_param[4];
           LOG(INFO) << StringPrintf(
               "%s: RSP status: %x to Android proprietary cmd %x", __func__,
@@ -1288,6 +1306,11 @@ void static nfaVSCallback(uint8_t event, uint16_t param_len, uint8_t* p_param) {
           gNfaVsCommand.notifyOne();
         } break;
         case NCI_ANDROID_GET_CAPS: {
+          if (param_len < 5) {
+            LOG(ERROR) << StringPrintf("%s: Packet truncated for NCI_ANDROID_GET_CAPS (len %d)",
+                                      __func__, param_len);
+            return;
+          }
           gVSCmdStatus = p_param[4];
           SyncEventGuard guard(gNfaVsCommand);
           if (param_len > 8) {
@@ -1338,15 +1361,22 @@ void static nfaVSCallback(uint8_t event, uint16_t param_len, uint8_t* p_param) {
             LOG(ERROR) << StringPrintf("%s: jni env is null", __func__);
             return;
           }
-          if (param_len <= 2) {
+          if (param_len < 6) {
             LOG(ERROR) << StringPrintf(
-                "%s: Cannot parse exit frame from "
+                "%s: Packet truncated (len %d), cannot parse exit frame from "
                 "NCI_ANDROID_PASSIVE_OBSERVER_SUSPENDED_NTF",
-                __func__);
+                __func__, param_len);
             return;
           }
           jint exit_frame_type = (jint) p_param[4];
           uint16_t exit_frame_len = p_param[5];
+          if (param_len < 6 + exit_frame_len) {
+            LOG(ERROR) << StringPrintf(
+                "%s: Packet data truncated (len %d < %d required) in "
+                "NCI_ANDROID_PASSIVE_OBSERVER_SUSPENDED_NTF",
+                __func__, param_len, 6 + exit_frame_len);
+            return;
+          }
           ScopedLocalRef<jobject> dataJavaArray(e, e->NewByteArray(exit_frame_len));
           if (dataJavaArray.get() == NULL) {
             LOG(ERROR) << StringPrintf("%s: fail allocate array", __func__);
@@ -1669,12 +1699,12 @@ static jboolean doPartialInit() {
   LOG(DEBUG) << StringPrintf("%s: enter", __func__);
   tNFA_STATUS stat = NFA_STATUS_OK;
 
-  NfcAdaptation& theInstance = NfcAdaptation::GetInstance();
-  theInstance.Initialize();  // start GKI, NCI task, NFC task
+  gNfcAdaptation = NfcAdaptation::GetInstance();
+  gNfcAdaptation->Initialize();  // start GKI, NCI task, NFC task
 
   {
     SyncEventGuard guard(sNfaEnableEvent);
-    tHAL_NFC_ENTRY* halFuncEntries = theInstance.GetHalEntryFuncs();
+    tHAL_NFC_ENTRY* halFuncEntries = gNfcAdaptation->GetHalEntryFuncs();
     NFA_Partial_Init(halFuncEntries, gPartialInitMode);
     LOG(DEBUG) << StringPrintf("%s: register VS callbacks", __func__);
     NFA_RegVSCback(true, &nfaVSCallback);
@@ -1698,7 +1728,7 @@ static jboolean doPartialInit() {
   // sIsNfaEnabled indicates whether stack started successfully
   if (!sIsNfaEnabled) {
     NFA_Disable(false /* ungraceful */);
-    theInstance.Finalize();
+    gNfcAdaptation = nullptr;
     return JNI_FALSE;
   }
   LOG(DEBUG) << StringPrintf("%s: exit", __func__);
@@ -1734,13 +1764,12 @@ static jboolean nfcManager_doInitialize(JNIEnv* e, jobject o) {
   }
 
   {
-
-    NfcAdaptation& theInstance = NfcAdaptation::GetInstance();
-    theInstance.Initialize();  // start GKI, NCI task, NFC task
+    gNfcAdaptation = NfcAdaptation::GetInstance();
+    gNfcAdaptation->Initialize();  // start GKI, NCI task, NFC task
 
     {
       SyncEventGuard guard(sNfaEnableEvent);
-      tHAL_NFC_ENTRY* halFuncEntries = theInstance.GetHalEntryFuncs();
+      tHAL_NFC_ENTRY* halFuncEntries = gNfcAdaptation->GetHalEntryFuncs();
 
       NFA_Init(halFuncEntries);
 
@@ -1831,7 +1860,7 @@ static jboolean nfcManager_doInitialize(JNIEnv* e, jobject o) {
       stat = NFA_Disable(FALSE /* ungraceful */);
     }
 
-    theInstance.Finalize();
+    gNfcAdaptation = nullptr;
   }
 
 TheEnd:
@@ -1858,15 +1887,15 @@ static void nfcManager_doDisableDtaMode(JNIEnv*, jobject) {
 
 static void nfcManager_doFactoryReset(JNIEnv*, jobject) {
   if (sIsShuttingDown) return;
-  NfcAdaptation& theInstance = NfcAdaptation::GetInstance();
-  theInstance.FactoryReset();
+  std::shared_ptr<NfcAdaptation> theInstance = NfcAdaptation::GetInstance();
+  theInstance->FactoryReset();
 }
 
 static void nfcManager_doShutdown(JNIEnv*, jobject) {
   if (sIsShuttingDown) return;
-  NfcAdaptation& theInstance = NfcAdaptation::GetInstance();
+  std::shared_ptr<NfcAdaptation> theInstance = NfcAdaptation::GetInstance();
   NativeT4tNfcee::getInstance().onNfccShutdown();
-  theInstance.DeviceShutdown();
+  theInstance->DeviceShutdown();
   sIsShuttingDown = true;
 }
 
@@ -1900,6 +1929,10 @@ static tNFA_STATUS setTechAPollingLoopAnnotation(JNIEnv* env, jobject o,
                                                  size_t annotation_size,
                                                  const uint8_t* extra_annotation_data,
                                                  size_t extra_annotation_size) {
+  if (!isReaderModeAnnotationSupported(env, o)) {
+    LOG(DEBUG) << __func__ << ": Reader mode annotation not supported";
+    return NFA_STATUS_OK;
+  }
   std::vector<uint8_t> command;
   command.push_back(NCI_ANDROID_SET_TECH_A_POLLING_LOOP_ANNOTATION);
   if (annotation_data == NULL || annotation_size == 0) {
@@ -1951,7 +1984,7 @@ static tNFA_STATUS setTechAPollingLoopAnnotation(JNIEnv* env, jobject o,
 **
 ** Returns:         None
 **
-*******************************************************************************/
+*********************************************************************************/
 static void nfcManager_enableDiscovery(
     JNIEnv* e, jobject o, jint technologies_mask, jboolean enable_lptd,
     jboolean is_reader_mode_request, jboolean enable_host_routing,
@@ -1959,6 +1992,7 @@ static void nfcManager_enableDiscovery(
     jbyteArray extra_vendor_annotation, jboolean restart) {
   if (sIsShuttingDown || sIsRecovering || sIsDisabling || !sIsNfaEnabled)
     return;
+  AutoMutex lock(sDiscoveryMutex);
   tNFA_TECHNOLOGY_MASK tech_mask = DEFAULT_TECH_MASK;
   struct nfc_jni_native_data* nat = getNative(e, o);
 
@@ -1978,27 +2012,25 @@ static void nfcManager_enableDiscovery(
   // Check polling configuration
   if (tech_mask != 0) {
     stopPolling_rfDiscoveryDisabled();
-    if (isReaderModeAnnotationSupported(e, o)) {
-      if (is_reader_mode_request && tech_a_polling_loop_annotation != NULL) {
-        ScopedByteArrayRO annotationBytes(e, tech_a_polling_loop_annotation);
-        if (extra_vendor_annotation == NULL) {
-          setTechAPollingLoopAnnotation(e, o,
-                                        (const uint8_t*)annotationBytes.get(),
-                                        annotationBytes.size(), NULL, 0);
-        } else {
-          ScopedByteArrayRO extra_annotationBytes(e, extra_vendor_annotation);
-          setTechAPollingLoopAnnotation(
-              e, o, (const uint8_t*)annotationBytes.get(),
-              annotationBytes.size(),
-              (const uint8_t*)extra_annotationBytes.get(),
-              extra_annotationBytes.size());
-        }
+    if (is_reader_mode_request && tech_a_polling_loop_annotation != NULL) {
+      ScopedByteArrayRO annotationBytes(e, tech_a_polling_loop_annotation);
+      if (extra_vendor_annotation == NULL) {
+        setTechAPollingLoopAnnotation(e, o,
+                                      (const uint8_t*)annotationBytes.get(),
+                                      annotationBytes.size(), NULL, 0);
       } else {
-        LOG(DEBUG) << StringPrintf("%s: applying defaultFrame, size: %zu",
-                                   __func__, defaultFrame.size());
-        setTechAPollingLoopAnnotation(e, o, defaultFrame.data(),
-                                      defaultFrame.size(), NULL, 0);
+        ScopedByteArrayRO extra_annotationBytes(e, extra_vendor_annotation);
+        setTechAPollingLoopAnnotation(
+            e, o, (const uint8_t*)annotationBytes.get(),
+            annotationBytes.size(),
+            (const uint8_t*)extra_annotationBytes.get(),
+            extra_annotationBytes.size());
       }
+    } else {
+      LOG(DEBUG) << StringPrintf("%s: applying defaultFrame, size: %zu",
+                                 __func__, defaultFrame.size());
+      setTechAPollingLoopAnnotation(e, o, defaultFrame.data(),
+                                    defaultFrame.size(), NULL, 0);
     }
     startPolling_rfDiscoveryDisabled(tech_mask);
 
@@ -2014,11 +2046,20 @@ static void nfcManager_enableDiscovery(
       } else if (!is_reader_mode_request && sReaderModeEnabled) {
         struct nfc_jni_native_data* nat = getNative(e, o);
         sReaderModeEnabled = false;
-        SyncEventGuard guard(sNfaEnableDisablePollingEvent);
-        tNFA_STATUS status = NFA_EnableListening();
+        tNFA_STATUS status = NFA_STATUS_FAILED;
+        {
+          SyncEventGuard guard(sNfaEnableDisablePollingEvent);
+          status = NFA_EnableListening();
 
-        if (status == NFA_STATUS_OK) {
-          sNfaEnableDisablePollingEvent.wait();
+          if (status == NFA_STATUS_OK) {
+            if (!sNfaEnableDisablePollingEvent.wait(sMaxPollingWaitTime)) {
+              LOG(ERROR) << StringPrintf("%s: timeout", __func__);
+              status = NFA_STATUS_TIMEOUT;
+            }
+          }
+        }
+        if (status == NFA_STATUS_TIMEOUT) {
+          nfaDeviceManagementCallback(NFA_DM_NFCC_TIMEOUT_EVT, nullptr);
         }
 
         // configure NFCC_CONFIG_CONTROL- NFCC allowed to manage RF configuration.
@@ -2040,11 +2081,20 @@ static void nfcManager_enableDiscovery(
           "%s: if reader mode disable, enable listen again", __func__);
       struct nfc_jni_native_data* nat = getNative(e, o);
       sReaderModeEnabled = false;
-      SyncEventGuard guard(sNfaEnableDisablePollingEvent);
-      tNFA_STATUS status = NFA_EnableListening();
+      tNFA_STATUS status = NFA_STATUS_FAILED;
+      {
+        SyncEventGuard guard(sNfaEnableDisablePollingEvent);
+        status = NFA_EnableListening();
 
-      if (status == NFA_STATUS_OK) {
-        sNfaEnableDisablePollingEvent.wait();
+        if (status == NFA_STATUS_OK) {
+          if (!sNfaEnableDisablePollingEvent.wait(sMaxPollingWaitTime)) {
+            LOG(ERROR) << StringPrintf("%s: timeout", __func__);
+            status = NFA_STATUS_TIMEOUT;
+          }
+        }
+      }
+      if (status == NFA_STATUS_TIMEOUT) {
+        nfaDeviceManagementCallback(NFA_DM_NFCC_TIMEOUT_EVT, nullptr);
       }
 
       // configure NFCC_CONFIG_CONTROL- NFCC allowed to manage RF configuration.
@@ -2086,6 +2136,7 @@ static void nfcManager_enableDiscovery(
 void nfcManager_disableDiscovery(JNIEnv* e, jobject o) {
   if (sIsShuttingDown || sIsRecovering || sIsDisabling || !sIsNfaEnabled)
     return;
+  AutoMutex lock(sDiscoveryMutex);
   tNFA_STATUS status = NFA_STATUS_OK;
   LOG(DEBUG) << StringPrintf("%s: enter;", __func__);
 
@@ -2118,7 +2169,10 @@ static jboolean doPartialDeinit() {
     stat = NFA_Disable(TRUE /* graceful */);
     if (stat == NFA_STATUS_OK) {
       LOG(DEBUG) << StringPrintf("%s: wait for completion", __func__);
-      sNfaDisableEvent.wait();  // wait for NFA command to finish
+      if (!sNfaDisableEvent.wait(sMaxPollingWaitTime)) {
+        LOG(ERROR) << StringPrintf(
+            "%s: NFA_Disable() timeout, keep disabling anyway", __func__);
+      }
     } else {
       LOG(ERROR) << StringPrintf("%s: fail disable; error=0x%X", __func__,
                                  stat);
@@ -2129,9 +2183,8 @@ static jboolean doPartialDeinit() {
   LOG(DEBUG) << StringPrintf("%s: deregister VS callbacks", __func__);
   NFA_RegVSCback(false, &nfaVSCallback);
 
-  NfcAdaptation& theInstance = NfcAdaptation::GetInstance();
+  gNfcAdaptation = nullptr;
   LOG(DEBUG) << StringPrintf("%s: exit", __func__);
-  theInstance.Finalize();
 
   return stat == NFA_STATUS_OK ? JNI_TRUE : JNI_FALSE;
 }
@@ -2173,10 +2226,8 @@ static jboolean nfcManager_doDeinitialize(JNIEnv*, jobject) {
 
     tNFA_STATUS stat = NFA_Disable(!sIsRecovering);
     if (stat == NFA_STATUS_OK) {
-      int16_t max_polling_wait_time = NfcConfig::getUnsigned(
-          NAME_MAX_POLLING_WAIT_TIME, DEFAULT_MAX_POLLING_WAIT_TIME);
       LOG(DEBUG) << StringPrintf("%s: wait for completion", __func__);
-      if (!sNfaDisableEvent.wait(max_polling_wait_time)) {
+      if (!sNfaDisableEvent.wait(sMaxPollingWaitTime)) {
         LOG(ERROR) << StringPrintf(
             "%s: NFA_Disable() timeout, keep disabling anyway", __func__);
       }
@@ -2234,10 +2285,8 @@ static jboolean nfcManager_doDeinitialize(JNIEnv*, jobject) {
     SyncEventGuard guard(gNfaRemoveEpEvent);
     gNfaRemoveEpEvent.notifyOne();
   }
-
-  NfcAdaptation& theInstance = NfcAdaptation::GetInstance();
-  theInstance.Finalize();
-
+  NfcConfig::clear();
+  gNfcAdaptation = nullptr;
   LOG(DEBUG) << StringPrintf("%s: exit", __func__);
   return JNI_TRUE;
 }
@@ -2262,8 +2311,9 @@ static bool isListenMode(tNFA_ACTIVATED& activated) {
        activated.activate_ntf.rf_tech_param.mode) ||
       (NFC_DISCOVERY_TYPE_LISTEN_ISO15693 ==
        activated.activate_ntf.rf_tech_param.mode) ||
-      (NFC_DISCOVERY_TYPE_LISTEN_B_PRIME ==
-       activated.activate_ntf.rf_tech_param.mode) ||
+      (NFC_DISCOVERY_TYPE_LISTEN_B_PRIME != 0 &&
+       NFC_DISCOVERY_TYPE_LISTEN_B_PRIME ==
+           activated.activate_ntf.rf_tech_param.mode) ||
       (NFC_INTERFACE_EE_DIRECT_RF == activated.activate_ntf.intf_param.type));
 }
 
@@ -2294,15 +2344,15 @@ static void nfcManager_doAbort(JNIEnv* e, jobject, jstring msg) {
 static jboolean nfcManager_doDownload(JNIEnv*, jobject) {
   if (sIsShuttingDown) return false;
   LOG(DEBUG) << StringPrintf("%s: enter", __func__);
-  NfcAdaptation& theInstance = NfcAdaptation::GetInstance();
+  std::shared_ptr<NfcAdaptation> theInstance = NfcAdaptation::GetInstance();
   bool result = JNI_FALSE;
-  theInstance.Initialize();  // start GKI, NCI task, NFC task
-  tHAL_NFC_ENTRY* halFuncEntries = theInstance.GetHalEntryFuncs();
+  theInstance->Initialize();  // start GKI, NCI task, NFC task
+  tHAL_NFC_ENTRY* halFuncEntries = theInstance->GetHalEntryFuncs();
   NFA_Partial_Init(halFuncEntries, ENABLE_MODE_TRANSPARENT);
   NFA_RegVSCback(true, &nfaVSCallback);
-  result = theInstance.DownloadFirmware();
+  result = theInstance->DownloadFirmware();
   NFA_RegVSCback(false, &nfaVSCallback);
-  theInstance.Finalize();
+  theInstance = nullptr;
   LOG(DEBUG) << StringPrintf("%s: exit", __func__);
   return result;
 }
@@ -2318,7 +2368,7 @@ static jboolean nfcManager_doDownload(JNIEnv*, jobject) {
 *******************************************************************************/
 static void nfcManager_doResetTimeouts(JNIEnv*, jobject) {
   if (sIsShuttingDown) return;
-  LOG(DEBUG) << StringPrintf("%s", __func__);
+  LOG(DEBUG) << __func__;
   NfcTag::getInstance().resetAllTransceiveTimeouts(true);
 }
 
@@ -2384,8 +2434,8 @@ static void nfcManager_doDump(JNIEnv* e, jobject obj, jobject fdobj) {
   int fd = jniGetFDFromFileDescriptor(e, fdobj);
   if (fd < 0) return;
 
-  NfcAdaptation& theInstance = NfcAdaptation::GetInstance();
-  theInstance.Dump(fd);
+  std::shared_ptr<NfcAdaptation> theInstance = NfcAdaptation::GetInstance();
+  theInstance->Dump(fd);
 }
 
 static jint nfcManager_doGetNciVersion(JNIEnv*, jobject) {
@@ -2446,9 +2496,7 @@ static void nfcManager_doSetScreenState(JNIEnv* e, jobject o,
                                  __FUNCTION__, status);
       return;
     } else {
-      int16_t max_polling_wait_time = NfcConfig::getUnsigned(
-          NAME_MAX_POLLING_WAIT_TIME, DEFAULT_MAX_POLLING_WAIT_TIME);
-      if (!sNfaSetPowerSubState.wait(max_polling_wait_time)) {
+      if (!sNfaSetPowerSubState.wait(sMaxPollingWaitTime)) {
         LOG(ERROR) << StringPrintf(
             "%s: Wait for NFA_SetPowerSubStateForScreenState timeout",
             __func__);
@@ -2492,6 +2540,7 @@ static void nfcManager_doSetScreenState(JNIEnv* e, jobject o,
       if (!gNfaSetConfigEvent.wait(5000)) {
         LOG(ERROR) << StringPrintf("%s: wait for gNfaSetConfigEvent timeout",
                                  __func__);
+        status = NFA_STATUS_TIMEOUT;
       }
       gMutexConfig.unlock();
     } else {
@@ -2500,6 +2549,10 @@ static void nfcManager_doSetScreenState(JNIEnv* e, jobject o,
       gMutexConfig.unlock();
       return;
     }
+  }
+  if (status == NFA_STATUS_TIMEOUT) {
+    nfaDeviceManagementCallback(NFA_DM_NFCC_TIMEOUT_EVT, nullptr);
+    return;
   }
   // skip remaining SetScreenState tasks when trying to silent recover NFCC
   if (recovery_option && sIsRecovering) {
@@ -2514,9 +2567,7 @@ static void nfcManager_doSetScreenState(JNIEnv* e, jobject o,
       LOG(ERROR) << StringPrintf("%s: fail enable SetScreenState; error=0x%X",
                                  __FUNCTION__, status);
     } else {
-      int16_t max_polling_wait_time = NfcConfig::getUnsigned(
-          NAME_MAX_POLLING_WAIT_TIME, DEFAULT_MAX_POLLING_WAIT_TIME);
-      if (!sNfaSetPowerSubState.wait(max_polling_wait_time)) {
+      if (!sNfaSetPowerSubState.wait(sMaxPollingWaitTime)) {
         LOG(ERROR) << StringPrintf(
             "%s: Wait for NFA_SetPowerSubStateForScreenState timeout",
             __func__);
@@ -2731,13 +2782,15 @@ static jboolean nfcManager_doDetectEpRemoval(JNIEnv* e, jobject o,
                              waiting_time_int);
 
   nativeNfcTag_acquireRfInterfaceMutexLock();
+  SyncEventGuard g(gNfaRemoveEpEvent);
   stat = NFA_StartRemovalDetection((uint8_t)(waiting_time_int & 0xFF));
   if (stat == NFA_STATUS_OK) {
     LOG(DEBUG) << StringPrintf(
         "%s: start detect EP Listener removal, wait for success confirmation",
         __func__);
-    SyncEventGuard g(gNfaRemoveEpEvent);
-    gNfaRemoveEpEvent.wait();
+    if (!gNfaRemoveEpEvent.wait(1000)) {
+      LOG(ERROR) << StringPrintf("%s: timeout", __func__);
+    }
     stat = sIsEpDetectStarted ? JNI_TRUE : JNI_FALSE;
   } else {
     LOG(ERROR) << StringPrintf("%s: fail detect EP removal; error=0x%X",
@@ -2808,10 +2861,23 @@ static void nfcManager_setDiscoveryTech(JNIEnv* e, jobject o, jint pollTech,
   LOG(DEBUG) << StringPrintf("%s  pollTech = 0x%x, listenTech = 0x%x", __func__,
                              pollTech, listenTech);
 
-  if (pollTech < 0) isRevertPoll = true;
-  if (listenTech < 0) isRevertListen = true;
   if (pollTech & FLAG_SET_DEFAULT_TECH || listenTech & FLAG_SET_DEFAULT_TECH)
     changeDefaultTech = true;
+
+  if (pollTech < 0 || (pollTech & FLAG_RESET_DEFAULT_TECH)) {
+    isRevertPoll = true;
+    if (pollTech & FLAG_RESET_DEFAULT_TECH) {
+      pollTech = 0xFF;
+      if (changeDefaultTech) pollTech |= FLAG_SET_DEFAULT_TECH;
+    }
+  }
+  if (listenTech < 0 || (listenTech & FLAG_RESET_DEFAULT_TECH)) {
+    isRevertListen = true;
+    if (listenTech & FLAG_RESET_DEFAULT_TECH) {
+      listenTech = 0xFF;
+      if (changeDefaultTech) listenTech |= FLAG_SET_DEFAULT_TECH;
+    }
+  }
 
   // Need listen tech routing update in routing table
   // for addition of blocking bit
@@ -2825,10 +2891,8 @@ static void nfcManager_setDiscoveryTech(JNIEnv* e, jobject o, jint pollTech,
 
   if (nfaStat == NFA_STATUS_OK) {
     // wait for NFA_LISTEN_DISABLED_EVT
-    int16_t max_polling_wait_time = NfcConfig::getUnsigned(
-        NAME_MAX_POLLING_WAIT_TIME, DEFAULT_MAX_POLLING_WAIT_TIME);
     LOG(DEBUG) << StringPrintf("%s: wait for completion", __func__);
-    if (!sNfaEnableDisablePollingEvent.wait(max_polling_wait_time)) {
+    if (!sNfaEnableDisablePollingEvent.wait(sMaxPollingWaitTime)) {
       LOG(ERROR) << StringPrintf("%s: wait for NFA_LISTEN_DISABLED_EVT timeout",
                                  __func__);
     }
@@ -2860,25 +2924,32 @@ static void nfcManager_resetDiscoveryTech(JNIEnv* e, jobject o) {
   RoutingManager::getInstance().setEeTechRouteUpdateRequired();
 
   nativeNfcTag_acquireRfInterfaceMutexLock();
-  SyncEventGuard guard(sNfaEnableDisablePollingEvent);
+  {
+    SyncEventGuard guard(sNfaEnableDisablePollingEvent);
 
-  nfaStat = NFA_ChangeDiscoveryTech(0xFF, 0xFF, true, true, false);
+    nfaStat = NFA_ChangeDiscoveryTech(0xFF, 0xFF, true, true, false);
 
-  if (nfaStat == NFA_STATUS_OK) {
-    // wait for NFA_LISTEN_DISABLED_EVT
-    sNfaEnableDisablePollingEvent.wait();
-  } else {
-    LOG(ERROR) << StringPrintf("%s: fail disable polling; error=0x%X", __func__,
-                               nfaStat);
+    if (nfaStat == NFA_STATUS_OK) {
+      // wait for NFA_LISTEN_DISABLED_EVT
+      if (!sNfaEnableDisablePollingEvent.wait(sMaxPollingWaitTime)) {
+        LOG(ERROR) << StringPrintf("%s: timeout", __func__);
+        nfaStat = NFA_STATUS_TIMEOUT;
+      }
+    } else {
+      LOG(ERROR) << StringPrintf("%s: fail disable polling; error=0x%X",
+                                 __func__, nfaStat);
+    }
   }
   nativeNfcTag_releaseRfInterfaceMutexLock();
+  if (nfaStat == NFA_STATUS_TIMEOUT) {
+    nfaDeviceManagementCallback(NFA_DM_NFCC_TIMEOUT_EVT, nullptr);
+  }
 }
 
 static void ncfManager_nativeEnableVendorNciNotifications(JNIEnv* env,
                                                           jobject o,
                                                           jboolean enable) {
-  if (sIsShuttingDown || sIsRecovering || sIsDisabling || !sIsNfaEnabled)
-    return;
+  if (sIsShuttingDown) return;
   sEnableVendorNciNotifications = (enable == JNI_TRUE);
 }
 
@@ -2889,13 +2960,26 @@ static jobject nfcManager_dofetchActiveNfceeList(JNIEnv* e, jobject o) {
   return NfceeManager::getInstance().getActiveNfceeList(e);
 }
 
+static void nfcmanager_doAddNfcee(JNIEnv* e, jobject o) {
+  LOG(DEBUG) << StringPrintf("%s : enter", __func__);
+  if (sIsShuttingDown || sIsRecovering || sIsDisabling || !sIsNfaEnabled)
+    return;
+  return NfceeManager::getInstance().addNfcee();
+}
+
+static void nfcmanager_doDisableNfcee(JNIEnv* e, jobject o, jint simType) {
+  LOG(DEBUG) << StringPrintf("%s : enter", __func__);
+  if (sIsShuttingDown || sIsRecovering || sIsDisabling || !sIsNfaEnabled)
+    return;
+  RoutingManager::getInstance().disableNfcee(simType);
+  e->CallVoidMethod(o, android::gCachedNfcManagerOnDisabledNfcee);
+  return;
+}
+
 static jobject nfcManager_nativeSendRawVendorCmd(JNIEnv* env, jobject o,
                                                  jint mt, jint gid, jint oid,
                                                  jbyteArray payload) {
-  if (sIsShuttingDown || sIsRecovering || sIsDisabling || !sIsNfaEnabled)
-    return nullptr;
   LOG(DEBUG) << StringPrintf("%s : enter", __func__);
-  ScopedByteArrayRO payloaBytes(env, payload);
   ScopedLocalRef<jclass> cls(env,
                              env->FindClass(gNfcVendorNciResponseClassName));
   jmethodID responseConstructor =
@@ -2905,6 +2989,15 @@ static jobject nfcManager_nativeSendRawVendorCmd(JNIEnv* env, jobject o,
   jint resGid = 0;
   jint resOid = 0;
   jbyteArray resPayload = nullptr;
+
+  if (sIsShuttingDown || sIsRecovering || sIsDisabling || !sIsNfaEnabled) {
+    LOG(ERROR) << StringPrintf("%s: Invalid state for sendRawVendorCmd",
+                               __func__);
+    return env->NewObject(cls.get(), responseConstructor, mStatus, gid, oid,
+                          resPayload);
+  }
+
+  ScopedByteArrayRO payloaBytes(env, payload);
 
   sRawVendorCmdResponse.clear();
 
@@ -3165,6 +3258,8 @@ static JNINativeMethod gMethods[] = {
     {"doRestartRfDiscovery", "()V", (void*)nfcManager_restartRfDiscovery},
     {"setNciConfig", "(I[BIZ)V", (void*)nfcManager_setNciConfig},
     {"getRfDiscoverConfig", "()[B", (void*)nfcManager_doGetRfDiscoverConfig},
+    {"disableNfcee", "(I)V", (void*)nfcmanager_doDisableNfcee},
+    {"addNfcee", "()V", (void*)nfcmanager_doAddNfcee},
     {"doSetDefaultFrame", "([B)V", (void*)nfcManager_doSetDefaultFrame},
 };
 
@@ -3202,10 +3297,8 @@ void startRfDiscovery(bool isStart) {
     SyncEventGuard guard(sNfaEnableDisablePollingEvent);
     status = isStart ? NFA_StartRfDiscovery() : NFA_StopRfDiscovery();
     if (!sIsRecovering && status == NFA_STATUS_OK) {
-      int16_t max_polling_wait_time = NfcConfig::getUnsigned(
-          NAME_MAX_POLLING_WAIT_TIME, DEFAULT_MAX_POLLING_WAIT_TIME);
       LOG(DEBUG) << StringPrintf("%s: Wait for completion timeout", __func__);
-      if (!sNfaEnableDisablePollingEvent.wait(max_polling_wait_time)) {
+      if (!sNfaEnableDisablePollingEvent.wait(sMaxPollingWaitTime)) {
         LOG(ERROR) << StringPrintf(
             "%s: Wait for NFA_RF_DISCOVERY_xxxx_EVT timeout. Restart NFC "
             "service...",
@@ -3298,6 +3391,7 @@ void startStopPolling(bool isStartPolling) {
   tNFA_STATUS status = NFA_STATUS_FAILED;
   uint8_t discovry_param = 0;
   LOG(DEBUG) << StringPrintf("%s: enter; isStart=%u", __func__, isStartPolling);
+  AutoMutex lock(sDiscoveryMutex);
 
   if (NFC_GetNCIVersion() >= NCI_VERSION_2_0) {
     gMutexConfig.lock();
@@ -3338,18 +3432,26 @@ static tNFA_STATUS startPolling_rfDiscoveryDisabled(
         NfcConfig::getUnsigned(NAME_POLLING_TECH_MASK, DEFAULT_TECH_MASK);
 
   nativeNfcTag_acquireRfInterfaceMutexLock();
-  SyncEventGuard guard(sNfaEnableDisablePollingEvent);
-  LOG(DEBUG) << StringPrintf("%s: enable polling", __func__);
-  stat = NFA_EnablePolling(tech_mask);
-  if (stat == NFA_STATUS_OK) {
-    LOG(DEBUG) << StringPrintf("%s: wait for enable event", __func__);
-    sPollingEnabled = true;
-    sNfaEnableDisablePollingEvent.wait();  // wait for NFA_POLL_ENABLED_EVT
-  } else {
-    LOG(ERROR) << StringPrintf("%s: fail enable polling; error=0x%X", __func__,
-                               stat);
+  {
+    SyncEventGuard guard(sNfaEnableDisablePollingEvent);
+    LOG(DEBUG) << StringPrintf("%s: enable polling", __func__);
+    stat = NFA_EnablePolling(tech_mask);
+    if (stat == NFA_STATUS_OK) {
+      LOG(DEBUG) << StringPrintf("%s: wait for enable event", __func__);
+      sPollingEnabled = true;
+      if (!sNfaEnableDisablePollingEvent.wait(sMaxPollingWaitTime)) {
+        LOG(ERROR) << StringPrintf("%s: timeout", __func__);
+        stat = NFA_STATUS_TIMEOUT;
+      }
+    } else {
+      LOG(ERROR) << StringPrintf("%s: fail enable polling; error=0x%X",
+                                 __func__, stat);
+    }
   }
   nativeNfcTag_releaseRfInterfaceMutexLock();
+  if (stat == NFA_STATUS_TIMEOUT) {
+    nfaDeviceManagementCallback(NFA_DM_NFCC_TIMEOUT_EVT, nullptr);
+  }
 
   return stat;
 }
@@ -3358,19 +3460,27 @@ static tNFA_STATUS stopPolling_rfDiscoveryDisabled() {
   tNFA_STATUS stat = NFA_STATUS_FAILED;
 
   nativeNfcTag_acquireRfInterfaceMutexLock();
-  SyncEventGuard guard(sNfaEnableDisablePollingEvent);
-  LOG(DEBUG) << StringPrintf("%s: disable polling", __func__);
-  stat = NFA_DisablePolling();
-  if (!sIsRecovering) {
-    if (stat == NFA_STATUS_OK) {
-      sPollingEnabled = false;
-      sNfaEnableDisablePollingEvent.wait();  // wait for NFA_POLL_DISABLED_EVT
-    } else {
-      LOG(ERROR) << StringPrintf("%s: fail disable polling; error=0x%X",
-                                 __func__, stat);
+  {
+    SyncEventGuard guard(sNfaEnableDisablePollingEvent);
+    LOG(DEBUG) << StringPrintf("%s: disable polling", __func__);
+    stat = NFA_DisablePolling();
+    if (!sIsRecovering) {
+      if (stat == NFA_STATUS_OK) {
+        sPollingEnabled = false;
+        if (!sNfaEnableDisablePollingEvent.wait(sMaxPollingWaitTime)) {
+          LOG(ERROR) << StringPrintf("%s: timeout", __func__);
+          stat = NFA_STATUS_TIMEOUT;
+        }
+      } else {
+        LOG(ERROR) << StringPrintf("%s: fail disable polling; error=0x%X",
+                                   __func__, stat);
+      }
     }
   }
   nativeNfcTag_releaseRfInterfaceMutexLock();
+  if (stat == NFA_STATUS_TIMEOUT) {
+    nfaDeviceManagementCallback(NFA_DM_NFCC_TIMEOUT_EVT, nullptr);
+  }
 
   return stat;
 }
@@ -3553,6 +3663,7 @@ static jboolean nfcManager_setFirmwareExitFrameTable(JNIEnv* env, jobject o,
 static void nfcManager_restartRfDiscovery(JNIEnv*, jobject) {
   if (sIsShuttingDown || sIsRecovering || sIsDisabling || !sIsNfaEnabled)
     return;
+  AutoMutex lock(sDiscoveryMutex);
   if (sRfEnabled) {
     android::startRfDiscovery(false);
   }

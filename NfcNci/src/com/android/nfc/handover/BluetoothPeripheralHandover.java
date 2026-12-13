@@ -31,10 +31,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.media.AudioManager;
+import android.nfc.INfcOemExtensionCallback;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
 import android.os.ParcelUuid;
+import android.os.RemoteException;
 import android.provider.Settings;
 import android.sysprop.NfcProperties;
 import android.util.Log;
@@ -50,14 +52,12 @@ import java.lang.reflect.Method;
 import java.util.Objects;
 
 /**
- * Connects / Disconnects from a Bluetooth headset (or any device that
- * might implement BT HSP, HFP, A2DP, or HOGP sink) when touched with NFC.
+ * Connects / Disconnects from a Bluetooth headset (or any device that might implement BT HSP, HFP,
+ * A2DP, or HOGP sink) when touched with NFC.
  *
- * This object is created on an NFC interaction, and determines what
- * sequence of Bluetooth actions to take, and executes them. It is not
- * designed to be re-used after the sequence has completed or timed out.
- * Subsequent NFC interactions should use new objects.
- *
+ * <p>This object is created on an NFC interaction, and determines what sequence of Bluetooth
+ * actions to take, and executes them. It is not designed to be re-used after the sequence has
+ * completed or timed out. Subsequent NFC interactions should use new objects.
  */
 public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceListener {
     static final String TAG = "BluetoothPeripheralHandover";
@@ -98,6 +98,7 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
     final Context mContext;
     final BluetoothDevice mDevice;
     final String mName;
+    final INfcOemExtensionCallback mNfcOemExtensionCallback;
     final Callback mCallback;
     final BluetoothAdapter mBluetoothAdapter;
     final int mTransport;
@@ -110,7 +111,7 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
     // only used on main thread
     int mAction;
     int mState;
-    int mHfpResult;  // used only in STATE_CONNECTING and STATE_DISCONNETING
+    int mHfpResult; // used only in STATE_CONNECTING and STATE_DISCONNETING
     int mA2dpResult; // used only in STATE_CONNECTING and STATE_DISCONNETING
     int mHidResult;
     int mRetryCount;
@@ -142,19 +143,42 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
         return indexOf(array, value) != -1;
     }
 
-
-    public BluetoothPeripheralHandover(Context context, BluetoothDevice device, String name,
-            int transport, OobData oobData, ParcelUuid[] uuids, BluetoothClass btClass,
-            Callback callback) {
-        this(context, device, name, transport, oobData, uuids,
-                btClass, callback, BluetoothAdapter.getDefaultAdapter());
+    public BluetoothPeripheralHandover(
+            Context context,
+            BluetoothDevice device,
+            String name,
+            int transport,
+            OobData oobData,
+            ParcelUuid[] uuids,
+            BluetoothClass btClass,
+            Callback callback,
+            INfcOemExtensionCallback oemCallback) {
+        this(
+                context,
+                device,
+                name,
+                transport,
+                oobData,
+                uuids,
+                btClass,
+                callback,
+                BluetoothAdapter.getDefaultAdapter(),
+                oemCallback);
     }
 
     @VisibleForTesting
-    public BluetoothPeripheralHandover(Context context, BluetoothDevice device, String name,
-            int transport, OobData oobData, ParcelUuid[] uuids, BluetoothClass btClass,
-            Callback callback, BluetoothAdapter adapter) {
-        checkMainThread();  // mHandler must get get constructed on Main Thread for toasts to work
+    public BluetoothPeripheralHandover(
+            Context context,
+            BluetoothDevice device,
+            String name,
+            int transport,
+            OobData oobData,
+            ParcelUuid[] uuids,
+            BluetoothClass btClass,
+            Callback callback,
+            BluetoothAdapter adapter,
+            INfcOemExtensionCallback oemCallback) {
+        checkMainThread(); // mHandler must get get constructed on Main Thread for toasts to work
         mContext = context;
         mDevice = device;
         mName = name;
@@ -162,10 +186,11 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
         mOobData = oobData;
         mCallback = callback;
         mBluetoothAdapter = adapter;
+        mNfcOemExtensionCallback = oemCallback;
 
         ContentResolver contentResolver = mContext.getContentResolver();
-        mProvisioning = Settings.Global.getInt(contentResolver,
-                Settings.Global.DEVICE_PROVISIONED, 0) == 0;
+        mProvisioning =
+                Settings.Global.getInt(contentResolver, Settings.Global.DEVICE_PROVISIONED, 0) == 0;
 
         mIsHeadsetAvailable = hasHeadsetCapability(uuids, btClass);
         mIsA2dpAvailable = hasA2dpCapability(uuids, btClass);
@@ -190,16 +215,16 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
     }
 
     /**
-     * Main entry point. This method is usually called after construction,
-     * to begin the BT sequence. Must be called on Main thread.
+     * Main entry point. This method is usually called after construction, to begin the BT sequence.
+     * Must be called on Main thread.
      */
     public boolean start() {
         checkMainThread();
-        if (mState != STATE_INIT || mBluetoothAdapter == null
+        if (mState != STATE_INIT
+                || mBluetoothAdapter == null
                 || (mProvisioning && mTransport != BluetoothDevice.TRANSPORT_LE)) {
             return false;
         }
-
 
         IntentFilter filter = new IntentFilter();
         filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
@@ -225,9 +250,7 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
         return true;
     }
 
-    /**
-     * Called to execute next step in state machine
-     */
+    /** Called to execute next step in state machine */
     void nextStep() {
         if (mAction == ACTION_INIT) {
             nextStepInit();
@@ -251,11 +274,11 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
                     }
                     break;
                 }
-                // fall-through
+            // fall-through
             case STATE_WAITING_FOR_PROXIES:
                 mState = STATE_INIT_COMPLETE;
                 // Check connected devices and see if we need to disconnect
-                synchronized(mLock) {
+                synchronized (mLock) {
                     if (mA2dp.getConnectedDevices().contains(mDevice)
                             || mHeadset.getConnectedDevices().contains(mDevice)
                             || mInput.getConnectedDevices().contains(mDevice)) {
@@ -286,7 +309,6 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
                 }
                 nextStep();
         }
-
     }
 
     void nextStepDisconnect() {
@@ -294,8 +316,7 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
             case STATE_INIT_COMPLETE:
                 mState = STATE_DISCONNECTING;
                 synchronized (mLock) {
-                    if (mInput.getConnectionState(mDevice)
-                            != BluetoothProfile.STATE_DISCONNECTED) {
+                    if (mInput.getConnectionState(mDevice) != BluetoothProfile.STATE_DISCONNECTED) {
                         mHidResult = RESULT_PENDING;
                         mDevice.disconnect();
                         toast(getToastString(R.string.disconnecting_peripheral));
@@ -309,8 +330,7 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
                     } else {
                         mHfpResult = RESULT_DISCONNECTED;
                     }
-                    if (mA2dp.getConnectionState(mDevice)
-                            != BluetoothProfile.STATE_DISCONNECTED) {
+                    if (mA2dp.getConnectionState(mDevice) != BluetoothProfile.STATE_DISCONNECTED) {
                         mA2dpResult = RESULT_PENDING;
                     } else {
                         mA2dpResult = RESULT_DISCONNECTED;
@@ -321,7 +341,7 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
                         break;
                     }
                 }
-                // fall-through
+            // fall-through
             case STATE_DISCONNECTING:
                 if (mHidResult == RESULT_DISCONNECTED) {
                     toast(getToastString(R.string.disconnected_peripheral));
@@ -338,7 +358,6 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
                 complete(false);
                 break;
         }
-
     }
 
     private String getToastString(int resid) {
@@ -361,8 +380,8 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
     private boolean bluetoothHidHostConnect() {
         // Use reflection to connect to HID device since this method is @hide.
         try {
-            Method connectMethod = BluetoothHidHost.class.getDeclaredMethod(
-                    "connect", BluetoothDevice.class);
+            Method connectMethod =
+                    BluetoothHidHost.class.getDeclaredMethod("connect", BluetoothDevice.class);
             Object ret = connectMethod.invoke(mInput, mDevice);
             return (boolean) ret;
         } catch (ReflectiveOperationException e) {
@@ -374,7 +393,6 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
     void nextStepConnect() {
         switch (mState) {
             case STATE_INIT_COMPLETE:
-
                 if (mDevice.getBondState() != BluetoothDevice.BOND_BONDED) {
                     requestPairConfirmation();
                     mState = STATE_WAITING_FOR_BOND_CONFIRMATION;
@@ -389,13 +407,13 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
                         break;
                     }
                 }
-                // fall-through
+            // fall-through
             case STATE_WAITING_FOR_BOND_CONFIRMATION:
                 if (mDevice.getBondState() != BluetoothDevice.BOND_BONDED) {
                     startBonding();
                     break;
                 }
-                // fall-through
+            // fall-through
             case STATE_BONDING:
                 ParcelUuid[] uuids = mDevice.getUuids();
                 if (uuids != null) {
@@ -420,12 +438,12 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
                             mHidResult = RESULT_CONNECTED;
                         }
                     } else {
-                        if (mHeadset.getConnectionState(mDevice) !=
-                                BluetoothProfile.STATE_CONNECTED) {
+                        if (mHeadset.getConnectionState(mDevice)
+                                != BluetoothProfile.STATE_CONNECTED) {
                             if (mIsHeadsetAvailable) {
                                 mHfpResult = RESULT_PENDING;
-                                mHeadset.setConnectionPolicy(mDevice,
-                                    BluetoothProfile.CONNECTION_POLICY_ALLOWED);
+                                mHeadset.setConnectionPolicy(
+                                        mDevice, BluetoothProfile.CONNECTION_POLICY_ALLOWED);
                             } else {
                                 mHfpResult = RESULT_DISCONNECTED;
                             }
@@ -435,8 +453,8 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
                         if (mA2dp.getConnectionState(mDevice) != BluetoothProfile.STATE_CONNECTED) {
                             if (mIsA2dpAvailable) {
                                 mA2dpResult = RESULT_PENDING;
-                                mA2dp.setConnectionPolicy(mDevice,
-                                    BluetoothProfile.CONNECTION_POLICY_ALLOWED);
+                                mA2dp.setConnectionPolicy(
+                                        mDevice, BluetoothProfile.CONNECTION_POLICY_ALLOWED);
                             } else {
                                 mA2dpResult = RESULT_DISCONNECTED;
                             }
@@ -454,7 +472,7 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
                         }
                     }
                 }
-                // fall-through
+            // fall-through
             case STATE_CONNECTING:
                 if (mTransport == BluetoothDevice.TRANSPORT_LE || mIsHidDevice) {
                     if (mHidResult == RESULT_PENDING) {
@@ -463,7 +481,7 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
                         toast(getToastString(R.string.connected_peripheral));
                         complete(true);
                     } else {
-                        toast (getToastString(R.string.connect_peripheral_failed));
+                        toast(getToastString(R.string.connect_peripheral_failed));
                         complete(false);
                     }
                 } else {
@@ -477,7 +495,7 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
                         if (mA2dpResult == RESULT_CONNECTED) startTheMusic();
                         complete(true);
                     } else {
-                        toast (getToastString(R.string.connect_peripheral_failed));
+                        toast(getToastString(R.string.connect_peripheral_failed));
                         complete(false);
                     }
                 }
@@ -491,21 +509,22 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
             toast(getToastString(R.string.pairing_peripheral));
         }
         if (mOobData != null) {
-            if (!mDevice.createBondOutOfBand(mTransport, /* p192 not implemented for LE */ null,
-                mOobData)) {
+            if (!mDevice.createBondOutOfBand(
+                    mTransport, /* p192 not implemented for LE */ null, mOobData)) {
                 toast(getToastString(R.string.pairing_peripheral_failed));
                 complete(false);
             }
         } else if (!mDevice.createBond(mTransport)) {
-                toast(getToastString(R.string.pairing_peripheral_failed));
-                complete(false);
+            toast(getToastString(R.string.pairing_peripheral_failed));
+            complete(false);
         }
     }
 
     void handleIntent(Intent intent) {
         String action = intent.getAction();
         // Everything requires the device to match...
-        BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+        BluetoothDevice device =
+                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice.class);
         if (!mDevice.equals(device)) return;
 
         if (ACTION_ALLOW_CONNECT.equals(action)) {
@@ -516,14 +535,14 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
             complete(false);
         } else if (BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(action)
                 && mState == STATE_BONDING) {
-            int bond = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE,
-                    BluetoothAdapter.ERROR);
+            int bond = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothAdapter.ERROR);
             if (bond == BluetoothDevice.BOND_BONDED) {
                 mRetryCount = 0;
                 nextStepConnect();
             } else if (bond == BluetoothDevice.BOND_NONE) {
-                int reason = intent.getIntExtra(BluetoothDevice.EXTRA_UNBOND_REASON,
-                        BluetoothAdapter.ERROR);
+                int reason =
+                        intent.getIntExtra(
+                                BluetoothDevice.EXTRA_UNBOND_REASON, BluetoothAdapter.ERROR);
                 if (mRetryCount < MAX_RETRY_COUNT
                         && reason != BluetoothDevice.UNBOND_REASON_AUTH_FAILED) {
                     sendRetryMessage(RETRY_PAIRING_WAIT_TIME_MS);
@@ -534,8 +553,8 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
             }
         } else if (BluetoothDevice.ACTION_UUID.equals(action) && mState == STATE_BONDING) {
             nextStepConnect();
-        } else if (BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED.equals(action) &&
-                (mState == STATE_CONNECTING || mState == STATE_DISCONNECTING)) {
+        } else if (BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED.equals(action)
+                && (mState == STATE_CONNECTING || mState == STATE_DISCONNECTING)) {
             int state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, BluetoothAdapter.ERROR);
             if (state == BluetoothProfile.STATE_CONNECTED) {
                 mHfpResult = RESULT_CONNECTED;
@@ -548,8 +567,8 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
                     nextStep();
                 }
             }
-        } else if (BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED.equals(action) &&
-                (mState == STATE_CONNECTING || mState == STATE_DISCONNECTING)) {
+        } else if (BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED.equals(action)
+                && (mState == STATE_CONNECTING || mState == STATE_DISCONNECTING)) {
             int state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, BluetoothAdapter.ERROR);
             if (state == BluetoothProfile.STATE_CONNECTED) {
                 mA2dpResult = RESULT_CONNECTED;
@@ -562,8 +581,8 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
                     nextStep();
                 }
             }
-        } else if (BluetoothHidHost.ACTION_CONNECTION_STATE_CHANGED.equals(action) &&
-                (mState == STATE_CONNECTING || mState == STATE_DISCONNECTING)) {
+        } else if (BluetoothHidHost.ACTION_CONNECTION_STATE_CHANGED.equals(action)
+                && (mState == STATE_CONNECTING || mState == STATE_DISCONNECTING)) {
             int state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, BluetoothAdapter.ERROR);
             if (state == BluetoothProfile.STATE_CONNECTED) {
                 mHidResult = RESULT_CONNECTED;
@@ -573,9 +592,10 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
                 nextStep();
             }
         } else if (BluetoothDevice.ACTION_PAIRING_REQUEST.equals(action)) {
-            int type = intent.getIntExtra(BluetoothDevice.EXTRA_PAIRING_VARIANT,
-                BluetoothDevice.ERROR);
-            if (type == BluetoothDevice.PAIRING_VARIANT_CONSENT) {
+            int type =
+                    intent.getIntExtra(
+                            BluetoothDevice.EXTRA_PAIRING_VARIANT, BluetoothDevice.ERROR);
+            if (mState == STATE_BONDING && type == BluetoothDevice.PAIRING_VARIANT_CONSENT) {
                 mDevice.setPairingConfirmation(true);
                 mShouldAbortBroadcast = true;
                 Log.d(TAG, "PAIRING_REQUEST is Auto Confirmed");
@@ -609,7 +629,7 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
     }
 
     void toast(CharSequence text) {
-        Toast.makeText(mContext,  text, Toast.LENGTH_SHORT).show();
+        Toast.makeText(mContext, text, Toast.LENGTH_SHORT).show();
     }
 
     void startTheMusic() {
@@ -629,13 +649,23 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
         dialogIntent.putExtra(BluetoothDevice.EXTRA_DEVICE, mDevice);
         dialogIntent.putExtra(BluetoothDevice.EXTRA_NAME, mName);
 
+        if (com.android.nfc.module.flags.Flags.nfcstack26q4Updates()
+                && mNfcOemExtensionCallback != null) {
+            try {
+                mNfcOemExtensionCallback.onLaunchConfirmConnectActivity(dialogIntent);
+                return;
+            } catch (RemoteException e) {
+                Log.w(TAG, "failed to launch OEM confirm connect activity", e);
+            }
+        }
         mContext.startActivity(dialogIntent);
     }
 
     boolean hasA2dpCapability(ParcelUuid[] uuids, BluetoothClass btClass) {
         if (uuids != null) {
             for (ParcelUuid uuid : uuids) {
-                if (uuid.equals(BluetoothUuid.A2DP_SINK) || uuid.equals(BluetoothUuid.ADV_AUDIO_DIST)) {
+                if (uuid.equals(BluetoothUuid.A2DP_SINK)
+                        || uuid.equals(BluetoothUuid.ADV_AUDIO_DIST)) {
                     return true;
                 }
             }
@@ -660,60 +690,62 @@ public class BluetoothPeripheralHandover implements BluetoothProfile.ServiceList
         return false;
     }
 
-    final Handler mHandler = new Handler() {
-        @Override
-        public void handleMessage(Message msg) {
-            switch (msg.what) {
-                case MSG_TIMEOUT:
-                    if (mState == STATE_COMPLETE) return;
-                    Log.i(TAG, "Timeout completing BT handover");
-                    if (mState == STATE_WAITING_FOR_BOND_CONFIRMATION) {
-                        mContext.sendBroadcast(new Intent(ACTION_TIMEOUT_CONNECT));
-                    } else if (mState == STATE_BONDING) {
-                        toast(getToastString(R.string.pairing_peripheral_failed));
-                    } else if (mState == STATE_CONNECTING) {
-                        if (mHidResult == RESULT_PENDING) {
-                            mHidResult = RESULT_DISCONNECTED;
-                        }
-                        if (mA2dpResult == RESULT_PENDING) {
-                            mA2dpResult = RESULT_DISCONNECTED;
-                        }
-                        if (mHfpResult == RESULT_PENDING) {
-                            mHfpResult = RESULT_DISCONNECTED;
-                        }
-                        // Check if any one profile is connected, then it takes as success
-                        nextStepConnect();
-                        break;
+    final Handler mHandler =
+            new Handler() {
+                @Override
+                public void handleMessage(Message msg) {
+                    switch (msg.what) {
+                        case MSG_TIMEOUT:
+                            if (mState == STATE_COMPLETE) return;
+                            Log.i(TAG, "Timeout completing BT handover");
+                            if (mState == STATE_WAITING_FOR_BOND_CONFIRMATION) {
+                                mContext.sendBroadcast(new Intent(ACTION_TIMEOUT_CONNECT));
+                            } else if (mState == STATE_BONDING) {
+                                toast(getToastString(R.string.pairing_peripheral_failed));
+                            } else if (mState == STATE_CONNECTING) {
+                                if (mHidResult == RESULT_PENDING) {
+                                    mHidResult = RESULT_DISCONNECTED;
+                                }
+                                if (mA2dpResult == RESULT_PENDING) {
+                                    mA2dpResult = RESULT_DISCONNECTED;
+                                }
+                                if (mHfpResult == RESULT_PENDING) {
+                                    mHfpResult = RESULT_DISCONNECTED;
+                                }
+                                // Check if any one profile is connected, then it takes as success
+                                nextStepConnect();
+                                break;
+                            }
+                            complete(false);
+                            break;
+                        case MSG_NEXT_STEP:
+                            nextStep();
+                            break;
+                        case MSG_RETRY:
+                            mHandler.removeMessages(MSG_RETRY);
+                            if (mState == STATE_BONDING) {
+                                mState = STATE_WAITING_FOR_BOND_CONFIRMATION;
+                            } else if (mState == STATE_CONNECTING) {
+                                mState = STATE_BONDING;
+                            }
+                            mRetryCount++;
+                            nextStepConnect();
+                            break;
                     }
-                    complete(false);
-                    break;
-                case MSG_NEXT_STEP:
-                    nextStep();
-                    break;
-                case MSG_RETRY:
-                    mHandler.removeMessages(MSG_RETRY);
-                    if (mState == STATE_BONDING) {
-                        mState = STATE_WAITING_FOR_BOND_CONFIRMATION;
-                    } else if (mState == STATE_CONNECTING) {
-                        mState = STATE_BONDING;
-                    }
-                    mRetryCount++;
-                    nextStepConnect();
-                    break;
-            }
-        }
-    };
+                }
+            };
 
-    final BroadcastReceiver mReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            handleIntent(intent);
-            if (mShouldAbortBroadcast) {
-                mShouldAbortBroadcast = false;
-                abortBroadcast();
-            }
-        }
-    };
+    final BroadcastReceiver mReceiver =
+            new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    handleIntent(intent);
+                    if (mShouldAbortBroadcast) {
+                        mShouldAbortBroadcast = false;
+                        abortBroadcast();
+                    }
+                }
+            };
 
     static void checkMainThread() {
         if (Looper.myLooper() != Looper.getMainLooper()) {

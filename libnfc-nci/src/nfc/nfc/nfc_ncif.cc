@@ -1835,7 +1835,9 @@ void nfc_ncif_proc_data(NFC_HDR* p_msg) {
       if (size < (NFC_HDR_SIZE + p_last->len + p_last->offset + len)) {
         /* the current size of p_last is not big enough to hold the new
          * fragment, p_msg */
-        if (size != GKI_MAX_BUF_SIZE) {
+        if (size != GKI_MAX_BUF_SIZE &&
+            (NFC_HDR_SIZE + p_last->len + p_last->offset + len) <=
+                GKI_MAX_BUF_SIZE) {
           /* try the biggest GKI pool */
           p_max = (NFC_HDR*)gki_utils->getpoolbuf(GKI_MAX_BUF_SIZE_POOL_ID);
           if (p_max) {
@@ -1852,7 +1854,9 @@ void nfc_ncif_proc_data(NFC_HDR* p_msg) {
             p_last = p_max;
           }
         }
-        if (p_max == nullptr) {
+        if (p_max == nullptr ||
+            GKI_get_buf_size(p_last) <
+                (NFC_HDR_SIZE + p_last->len + p_last->offset + len)) {
           /* Biggest GKI Pool not available (or)
            * Biggest available GKI Pool is not big enough to hold the new
            * fragment, p_msg */
@@ -1937,7 +1941,7 @@ bool nfc_ncif_proc_proprietary_rsp(uint8_t mt, uint8_t gid, uint8_t oid) {
 **
 *******************************************************************************/
 void nfc_mode_set_ntf_timeout() {
-  LOG(ERROR) << StringPrintf("%s", __func__);
+  LOG(ERROR) << __func__;
   tNFC_RESPONSE nfc_response;
   nfc_response.mode_set.status = NCI_STATUS_FAILED;
   nfc_cb.flags &= ~NFC_FL_WAIT_MODE_SET_NTF;

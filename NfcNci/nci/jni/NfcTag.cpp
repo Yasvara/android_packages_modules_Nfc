@@ -604,7 +604,7 @@ static void deleteglobaldata(JNIEnv* e) {
 *******************************************************************************/
 void NfcTag::fillNativeNfcTagMembers1(JNIEnv* e, jclass tag_cls, jobject tag) {
   static const char fn[] = "NfcTag::fillNativeNfcTagMembers1";
-  LOG(DEBUG) << StringPrintf("%s", fn);
+  LOG(DEBUG) << fn;
 
   // create objects that represent NativeNfcTag's member variables
   ScopedLocalRef<jintArray> techList(e, e->NewIntArray(mNumTechList));
@@ -656,9 +656,15 @@ void NfcTag::fillNativeNfcTagMembers1(JNIEnv* e, jclass tag_cls, jobject tag) {
 void NfcTag::fillNativeNfcTagMembers2(JNIEnv* e, jclass tag_cls, jobject tag,
                                       tNFA_ACTIVATED& /*activationData*/) {
   static const char fn[] = "NfcTag::fillNativeNfcTagMembers2";
-  LOG(DEBUG) << StringPrintf("%s", fn);
+  LOG(DEBUG) << fn;
+  int index = 0;
+  if (mTechListTail < mNumTechList) {
+    index = mTechListTail;
+  }
   jfieldID f = e->GetFieldID(tag_cls, "mConnectedTechIndex", "I");
-  e->SetIntField(tag, f, (jint)0);
+  e->SetIntField(tag, f, (jint)index);
+  f = e->GetFieldID(tag_cls, "mConnectedHandle", "I");
+  e->SetIntField(tag, f, (jint)mTechHandles[index]);
 }
 
 /*******************************************************************************
@@ -699,6 +705,11 @@ void NfcTag::fillNativeNfcTagMembers3(JNIEnv* e, jclass tag_cls, jobject tag,
     /* Add previously activated tag's tech poll bytes also in the
     list for multiprotocol tag*/
     jobject techPollBytesObject;
+    if (mTechListTail > mNumTechList) {
+      LOG(ERROR) << StringPrintf("%s: tech list tail OOB; tail=%d; len=%d", fn,
+                                 mTechListTail, mNumTechList);
+      mTechListTail = mNumTechList;
+    }
     for (int j = 0; j < mTechListTail; j++) {
       techPollBytesObject = e->GetObjectArrayElement(sTechPollBytes, j);
       e->SetObjectArrayElement(techPollBytes.get(), j, techPollBytesObject);
@@ -846,12 +857,14 @@ void NfcTag::fillNativeNfcTagMembers4(JNIEnv* e, jclass tag_cls, jobject tag,
     for (int i = 0; i < mNumTechList; i++) {
       merge_sak = (merge_sak | mTechParams[i].param.pa.sel_rsp);
     }
+    tNFC_RF_TECH_PARAMS tech_params[MAX_NUM_TECHNOLOGY];
+    memcpy(tech_params, mTechParams, sizeof(mTechParams));
     for (int i = 0; i < mNumTechList; i++) {
       if (TARGET_TYPE_ISO14443_3A == mTechList[i]) {
-        mTechParams[i].param.pa.sel_rsp = merge_sak;
+        tech_params[i].param.pa.sel_rsp = merge_sak;
         actBytes.reset(e->NewByteArray(1));
         e->SetByteArrayRegion(actBytes.get(), 0, 1,
-                              (jbyte*)&mTechParams[i].param.pa.sel_rsp);
+                              (jbyte*)&tech_params[i].param.pa.sel_rsp);
         e->SetObjectArrayElement(techActBytes.get(), i, actBytes.get());
       }
     }
@@ -1101,7 +1114,7 @@ void NfcTag::fillNativeNfcTagMembers5(JNIEnv* e, jclass tag_cls, jobject tag,
 *******************************************************************************/
 void NfcTag::resetTechnologies() {
   static const char fn[] = "NfcTag::resetTechnologies";
-  LOG(DEBUG) << StringPrintf("%s", fn);
+  LOG(DEBUG) << fn;
   mNumTechList = 0;
   mNumDiscNtf = 0;
   mNumDiscTechList = 0;
@@ -1493,6 +1506,17 @@ bool NfcTag::isT2tNackResponse(const uint8_t* response, uint32_t responseLen) {
 
 /*******************************************************************************
 **
+** Function:        isNdefDetectionTimedOut
+**
+** Description:     Whether NDEF-detection algorithm timed out.
+**
+** Returns:         True if NDEF-detection algorithm timed out.
+**
+*******************************************************************************/
+bool NfcTag::isNdefDetectionTimedOut() { return mNdefDetectionTimedOut; }
+
+/*******************************************************************************
+**
 ** Function:        notifyTagDiscovered
 **
 ** Description:     Notify NFC service about tag discovery.
@@ -1858,7 +1882,7 @@ void NfcTag::selectCompleteStatus(bool status) {
 *******************************************************************************/
 void selectCompleteCallBack(union sigval) {
   if (NfcTag::getInstance().mWaitingForSelect == true) {
-    LOG(DEBUG) << StringPrintf("%s", __func__);
+    LOG(DEBUG) << __func__;
     NfcTag::getInstance().mWaitingForSelect = false;
     NFA_Deactivate(false);
   }

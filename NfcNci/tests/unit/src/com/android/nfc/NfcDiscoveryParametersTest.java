@@ -48,16 +48,14 @@ public class NfcDiscoveryParametersTest {
 
     @Before
     public void setUp() throws Exception {
-        mStaticMockSession = ExtendedMockito.mockitoSession()
-                .strictness(Strictness.LENIENT)
-                .startMocking();
+        mStaticMockSession =
+                ExtendedMockito.mockitoSession().strictness(Strictness.LENIENT).startMocking();
     }
 
     @After
     public void tearDown() throws Exception {
         mStaticMockSession.finishMocking();
     }
-
 
     private NfcDiscoveryParameters computeDiscoveryParameters() {
         // Recompute discovery parameters based on screen state
@@ -101,7 +99,6 @@ public class NfcDiscoveryParametersTest {
         assertFalse(shouldEnableLowPowerDiscovery);
         assertTrue(shouldEnableReaderMode);
         assertTrue(shouldEnableHostRouting);
-
     }
 
     @Test
@@ -121,7 +118,8 @@ public class NfcDiscoveryParametersTest {
         builder.setEnableReaderMode(true);
         builder.setEnableHostRouting(true);
         NfcDiscoveryParameters nfcDiscoveryParameters = builder.build();
-        String stringBuilder = """
+        String stringBuilder =
+                """
                 mTechMask: default
                 mEnableLPD: false
                 mEnableReader: true
@@ -140,7 +138,8 @@ public class NfcDiscoveryParametersTest {
         builder.setEnableHostRouting(true);
         NfcDiscoveryParameters nfcDiscoveryParameters = builder.build();
 
-        String stringBuilder = """
+        String stringBuilder =
+                """
                 mTechMask: 1
                 mEnableLPD: false
                 mEnableReader: true
@@ -186,5 +185,25 @@ public class NfcDiscoveryParametersTest {
         NfcDiscoveryParameters nfcDiscoveryParameters = builder.build();
 
         assertFalse(nfcDiscoveryParameters.equals(null));
+    }
+
+    @Test
+    public void testTechAPollingLoopAnnotation() {
+        byte[] annotation = new byte[] {0x01, 0x02};
+        NfcDiscoveryParameters.Builder builder = NfcDiscoveryParameters.newBuilder();
+        builder.setTechAPollingLoopAnnotation(annotation);
+        NfcDiscoveryParameters params = builder.build();
+
+        Assert.assertArrayEquals(annotation, params.techAPollingLoopAnnotation());
+    }
+
+    @Test
+    public void testExtraAnnotation() {
+        byte[] extraAnnotation = new byte[] {0x03, 0x04};
+        NfcDiscoveryParameters.Builder builder = NfcDiscoveryParameters.newBuilder();
+        builder.setExtraAnnotation(extraAnnotation);
+        NfcDiscoveryParameters params = builder.build();
+
+        Assert.assertArrayEquals(extraAnnotation, params.extraAnnotation());
     }
 }

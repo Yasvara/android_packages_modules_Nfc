@@ -65,41 +65,43 @@ package android.nfc {
   }
 
   public final class NfcAdapter {
-    method @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q2_updates") public void allowOneTransaction();
+    method public void allowOneTransaction();
     method @FlaggedApi("android.nfc.nfc_state_change") @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) public boolean disable();
     method public void disableForegroundDispatch(android.app.Activity);
     method public void disableReaderMode(android.app.Activity);
     method @FlaggedApi("android.nfc.nfc_state_change") @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) public boolean enable();
     method public void enableForegroundDispatch(android.app.Activity, android.app.PendingIntent, android.content.IntentFilter[], String[][]);
     method public void enableReaderMode(android.app.Activity, android.nfc.NfcAdapter.ReaderCallback, int, android.os.Bundle);
+    method @FlaggedApi("com.android.nfc.module.flags.nfc_payment_aid_permissions") @NonNull public java.util.List<String> getAidsForPaymentPermission();
     method public static android.nfc.NfcAdapter getDefaultAdapter(android.content.Context);
     method @FlaggedApi("com.android.nfc.module.flags.tap_to_x") @Nullable @RequiresPermission(android.Manifest.permission.PERFORM_GESTURE_EXCHANGE) public String getGestureExchangeAid();
     method @Nullable public android.nfc.NfcAntennaInfo getNfcAntennaInfo();
     method @FlaggedApi("android.nfc.enable_nfc_charging") @Nullable public android.nfc.WlcListenerDeviceInfo getWlcListenerDeviceInfo();
     method public boolean ignore(android.nfc.Tag, int, android.nfc.NfcAdapter.OnTagRemovedListener, android.os.Handler);
     method public boolean isEnabled();
-    method @FlaggedApi("com.android.nfc.module.flags.oem_extension_25q4") public boolean isExitFramesSupported();
+    method public boolean isExitFramesSupported();
     method public boolean isObserveModeEnabled();
     method public boolean isObserveModeSupported();
-    method @FlaggedApi("com.android.nfc.module.flags.nfc_power_saving_mode") public boolean isPowerSavingModeEnabled();
-    method @FlaggedApi("com.android.nfc.module.flags.nfc_power_saving_mode") public boolean isPowerSavingModeSupported();
-    method @FlaggedApi("com.android.nfc.module.flags.reader_mode_annotations_api") public boolean isReaderModeAnnotationSupported();
+    method public boolean isPowerSavingModeEnabled();
+    method public boolean isPowerSavingModeSupported();
+    method @FlaggedApi("com.android.nfc.module.flags.nfcstack_27q2_updates") public boolean isReaderModeAllowed();
+    method public boolean isReaderModeAnnotationSupported();
     method @FlaggedApi("android.nfc.enable_nfc_reader_option") public boolean isReaderOptionEnabled();
     method @FlaggedApi("android.nfc.enable_nfc_reader_option") public boolean isReaderOptionSupported();
     method public boolean isSecureNfcEnabled();
     method public boolean isSecureNfcSupported();
-    method @FlaggedApi("android.nfc.nfc_check_tag_intent_preference") public boolean isTagIntentAllowed();
-    method @FlaggedApi("android.nfc.nfc_check_tag_intent_preference") public boolean isTagIntentAppPreferenceSupported();
+    method public boolean isTagIntentAllowed();
+    method public boolean isTagIntentAppPreferenceSupported();
     method @FlaggedApi("android.nfc.enable_nfc_charging") public boolean isWlcEnabled();
-    method @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q2_updates") public void resetDiscoveryTechnology(@Nullable android.app.Activity);
-    method @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q2_updates") public void setDiscoveryTechnology(@Nullable android.app.Activity, int, int);
+    method public void resetDiscoveryTechnology(@Nullable android.app.Activity);
+    method public void setDiscoveryTechnology(@Nullable android.app.Activity, int, int);
     method public boolean setObserveModeEnabled(boolean);
-    method @FlaggedApi("com.android.nfc.module.flags.nfc_power_saving_mode") @RequiresPermission(android.Manifest.permission.NFC_SET_CONTROLLER_ALWAYS_ON) public void setPowerSavingMode(boolean);
+    method @RequiresPermission(android.Manifest.permission.NFC_SET_CONTROLLER_ALWAYS_ON) public void setPowerSavingMode(boolean);
     field public static final String ACTION_ADAPTER_STATE_CHANGED = "android.nfc.action.ADAPTER_STATE_CHANGED";
-    field @FlaggedApi("android.nfc.nfc_check_tag_intent_preference") public static final String ACTION_CHANGE_TAG_INTENT_PREFERENCE = "android.nfc.action.CHANGE_TAG_INTENT_PREFERENCE";
+    field public static final String ACTION_CHANGE_TAG_INTENT_PREFERENCE = "android.nfc.action.CHANGE_TAG_INTENT_PREFERENCE";
     field public static final String ACTION_NDEF_DISCOVERED = "android.nfc.action.NDEF_DISCOVERED";
     field @RequiresPermission(android.Manifest.permission.NFC_PREFERRED_PAYMENT_INFO) public static final String ACTION_PREFERRED_PAYMENT_CHANGED = "android.nfc.action.PREFERRED_PAYMENT_CHANGED";
-    field @Deprecated @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q2_updates") public static final String ACTION_TAG_DISCOVERED = "android.nfc.action.TAG_DISCOVERED";
+    field @Deprecated public static final String ACTION_TAG_DISCOVERED = "android.nfc.action.TAG_DISCOVERED";
     field public static final String ACTION_TECH_DISCOVERED = "android.nfc.action.TECH_DISCOVERED";
     field @RequiresPermission(android.Manifest.permission.NFC_TRANSACTION_EVENT) public static final String ACTION_TRANSACTION_DETECTED = "android.nfc.action.TRANSACTION_DETECTED";
     field public static final String EXTRA_ADAPTER_STATE = "android.nfc.extra.ADAPTER_STATE";
@@ -109,7 +111,7 @@ package android.nfc {
     field public static final String EXTRA_NDEF_MESSAGES = "android.nfc.extra.NDEF_MESSAGES";
     field public static final String EXTRA_PREFERRED_PAYMENT_CHANGED_REASON = "android.nfc.extra.PREFERRED_PAYMENT_CHANGED_REASON";
     field public static final String EXTRA_READER_PRESENCE_CHECK_DELAY = "presence";
-    field @FlaggedApi("com.android.nfc.module.flags.reader_mode_annotations_api") public static final String EXTRA_READER_TECH_A_POLLING_LOOP_ANNOTATION = "android.nfc.extra.READER_TECH_A_POLLING_LOOP_ANNOTATION";
+    field public static final String EXTRA_READER_TECH_A_POLLING_LOOP_ANNOTATION = "android.nfc.extra.READER_TECH_A_POLLING_LOOP_ANNOTATION";
     field public static final String EXTRA_SECURE_ELEMENT_NAME = "android.nfc.extra.SECURE_ELEMENT_NAME";
     field public static final String EXTRA_TAG = "android.nfc.extra.TAG";
     field @FlaggedApi("android.nfc.enable_nfc_set_discovery_tech") public static final int FLAG_LISTEN_DISABLE = 0; // 0x0
@@ -126,6 +128,7 @@ package android.nfc {
     field public static final int FLAG_READER_NFC_V = 8; // 0x8
     field public static final int FLAG_READER_NO_PLATFORM_SOUNDS = 256; // 0x100
     field public static final int FLAG_READER_SKIP_NDEF_CHECK = 128; // 0x80
+    field @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") public static final int FLAG_RESET_DEFAULT_TECH = 536870912; // 0x20000000
     field public static final int PREFERRED_PAYMENT_CHANGED = 2; // 0x2
     field public static final int PREFERRED_PAYMENT_LOADED = 1; // 0x1
     field public static final int PREFERRED_PAYMENT_UPDATED = 3; // 0x3
@@ -162,7 +165,7 @@ package android.nfc {
     method @NonNull public java.util.List<android.nfc.AvailableNfcAntenna> getAvailableNfcAntennas();
     method public int getDeviceHeight();
     method public int getDeviceWidth();
-    method @Deprecated @FlaggedApi("com.android.nfc.module.flags.deprecate_antenna_info") public boolean isDeviceFoldable();
+    method @Deprecated public boolean isDeviceFoldable();
     method public void writeToParcel(@NonNull android.os.Parcel, int);
     field @NonNull public static final android.os.Parcelable.Creator<android.nfc.NfcAntennaInfo> CREATOR;
   }
@@ -180,6 +183,7 @@ package android.nfc {
   public final class Tag implements android.os.Parcelable {
     method public int describeContents();
     method public byte[] getId();
+    method @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") @NonNull public android.os.Bundle getTechExtras(@NonNull String);
     method public String[] getTechList();
     method public void writeToParcel(android.os.Parcel, int);
     field @NonNull public static final android.os.Parcelable.Creator<android.nfc.Tag> CREATOR;
@@ -212,18 +216,18 @@ package android.nfc.cardemulation {
     method public boolean categoryAllowsForegroundPreference(String);
     method @Nullable @RequiresPermission(android.Manifest.permission.NFC_PREFERRED_PAYMENT_INFO) public java.util.List<String> getAidsForPreferredPaymentService();
     method public java.util.List<String> getAidsForService(android.content.ComponentName, String);
-    method @FlaggedApi("android.nfc.enable_card_emulation_euicc") public int getDefaultNfcSubscriptionId();
+    method public int getDefaultNfcSubscriptionId();
     method @Nullable @RequiresPermission(android.Manifest.permission.NFC_PREFERRED_PAYMENT_INFO) public CharSequence getDescriptionForPreferredPaymentService();
     method public static android.nfc.cardemulation.CardEmulation getInstance(android.nfc.NfcAdapter);
-    method @FlaggedApi("com.android.nfc.module.flags.get_polling_loop_filters") @NonNull public java.util.List<String> getPollingLoopFiltersForService(@NonNull android.content.ComponentName);
-    method @FlaggedApi("com.android.nfc.module.flags.get_polling_loop_filters") @NonNull public java.util.List<String> getPollingLoopPatternFiltersForService(@NonNull android.content.ComponentName);
+    method @NonNull public java.util.List<String> getPollingLoopFiltersForService(@NonNull android.content.ComponentName);
+    method @NonNull public java.util.List<String> getPollingLoopPatternFiltersForService(@NonNull android.content.ComponentName);
     method @Nullable @RequiresPermission(android.Manifest.permission.NFC_PREFERRED_PAYMENT_INFO) public String getRouteDestinationForPreferredPaymentService();
     method public int getSelectionModeForCategory(String);
     method public boolean isDefaultServiceForAid(android.content.ComponentName, String);
     method public boolean isDefaultServiceForCategory(android.content.ComponentName, String);
     method @FlaggedApi("com.android.nfc.module.flags.screen_state_attribute_toggle") public boolean isDeviceScreenOnRequiredForService(@NonNull android.content.ComponentName);
     method @FlaggedApi("com.android.nfc.module.flags.screen_state_attribute_toggle") public boolean isDeviceUnlockRequiredForService(@NonNull android.content.ComponentName);
-    method @FlaggedApi("android.nfc.enable_card_emulation_euicc") public boolean isEuiccSupported();
+    method public boolean isEuiccSupported();
     method public boolean registerAidsForService(android.content.ComponentName, String, java.util.List<String>);
     method @FlaggedApi("android.nfc.nfc_event_listener") public void registerNfcEventCallback(@NonNull java.util.concurrent.Executor, @NonNull android.nfc.cardemulation.CardEmulation.NfcEventCallback);
     method public boolean registerPollingLoopFilterForService(@NonNull android.content.ComponentName, @NonNull String, boolean);
@@ -253,7 +257,7 @@ package android.nfc.cardemulation {
     field @FlaggedApi("android.nfc.nfc_override_recover_routing_table") public static final int PROTOCOL_AND_TECHNOLOGY_ROUTE_DEFAULT = 3; // 0x3
     field @FlaggedApi("android.nfc.nfc_override_recover_routing_table") public static final int PROTOCOL_AND_TECHNOLOGY_ROUTE_DH = 0; // 0x0
     field @FlaggedApi("android.nfc.nfc_override_recover_routing_table") public static final int PROTOCOL_AND_TECHNOLOGY_ROUTE_ESE = 1; // 0x1
-    field @FlaggedApi("com.android.nfc.module.flags.oem_extension_25q4") public static final int PROTOCOL_AND_TECHNOLOGY_ROUTE_NDEF_NFCEE = 4; // 0x4
+    field public static final int PROTOCOL_AND_TECHNOLOGY_ROUTE_NDEF_NFCEE = 4; // 0x4
     field @FlaggedApi("android.nfc.nfc_override_recover_routing_table") public static final int PROTOCOL_AND_TECHNOLOGY_ROUTE_UICC = 2; // 0x2
     field @FlaggedApi("android.nfc.nfc_override_recover_routing_table") public static final int PROTOCOL_AND_TECHNOLOGY_ROUTE_UNSET = -1; // 0xffffffff
     field public static final int SELECTION_MODE_ALWAYS_ASK = 1; // 0x1
@@ -348,6 +352,8 @@ package android.nfc.tech {
     method public boolean isExtendedLengthApduSupported();
     method public void setTimeout(int);
     method public byte[] transceive(byte[]) throws java.io.IOException;
+    field @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") public static final String EXTRA_HIST_BYTES = "histbytes";
+    field @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") public static final String EXTRA_HI_LAYER_RESP = "hiresp";
   }
 
   public final class MifareClassic implements android.nfc.tech.TagTechnology {
@@ -402,6 +408,7 @@ package android.nfc.tech {
     method public void setTimeout(int);
     method public byte[] transceive(byte[]) throws java.io.IOException;
     method public void writePage(int, byte[]) throws java.io.IOException;
+    field @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") public static final String EXTRA_IS_UL_C = "isulc";
     field public static final int PAGE_SIZE = 4; // 0x4
     field public static final int TYPE_ULTRALIGHT = 1; // 0x1
     field public static final int TYPE_ULTRALIGHT_C = 2; // 0x2
@@ -422,6 +429,10 @@ package android.nfc.tech {
     method public boolean isWritable();
     method public boolean makeReadOnly() throws java.io.IOException;
     method public void writeNdefMessage(android.nfc.NdefMessage) throws android.nfc.FormatException, java.io.IOException;
+    field @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") public static final String EXTRA_NDEF_CARDSTATE = "ndefcardstate";
+    field @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") public static final String EXTRA_NDEF_MAXLENGTH = "ndefmaxlength";
+    field @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") public static final String EXTRA_NDEF_MSG = "ndefmsg";
+    field @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") public static final String EXTRA_NDEF_TYPE = "ndeftype";
     field public static final String MIFARE_CLASSIC = "com.nxp.ndef.mifareclassic";
     field public static final String NFC_FORUM_TYPE_1 = "org.nfcforum.ndef.type1";
     field public static final String NFC_FORUM_TYPE_2 = "org.nfcforum.ndef.type2";
@@ -451,6 +462,8 @@ package android.nfc.tech {
     method public boolean isConnected();
     method public void setTimeout(int);
     method public byte[] transceive(byte[]) throws java.io.IOException;
+    field @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") public static final String EXTRA_ATQA = "atqa";
+    field @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") public static final String EXTRA_SAK = "sak";
   }
 
   public final class NfcB implements android.nfc.tech.TagTechnology {
@@ -463,6 +476,8 @@ package android.nfc.tech {
     method public android.nfc.Tag getTag();
     method public boolean isConnected();
     method public byte[] transceive(byte[]) throws java.io.IOException;
+    field @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") public static final String EXTRA_APPDATA = "appdata";
+    field @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") public static final String EXTRA_PROTINFO = "protinfo";
   }
 
   public final class NfcBarcode implements android.nfc.tech.TagTechnology {
@@ -473,6 +488,7 @@ package android.nfc.tech {
     method public android.nfc.Tag getTag();
     method public int getType();
     method public boolean isConnected();
+    field @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") public static final String EXTRA_BARCODE_TYPE = "barcodetype";
     field public static final int TYPE_KOVIO = 1; // 0x1
     field public static final int TYPE_UNKNOWN = -1; // 0xffffffff
   }
@@ -489,6 +505,8 @@ package android.nfc.tech {
     method public boolean isConnected();
     method public void setTimeout(int);
     method public byte[] transceive(byte[]) throws java.io.IOException;
+    field @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") public static final String EXTRA_PMM = "pmm";
+    field @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") public static final String EXTRA_SC = "systemcode";
   }
 
   public final class NfcV implements android.nfc.tech.TagTechnology {
@@ -501,6 +519,8 @@ package android.nfc.tech {
     method public android.nfc.Tag getTag();
     method public boolean isConnected();
     method public byte[] transceive(byte[]) throws java.io.IOException;
+    field @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") public static final String EXTRA_DSFID = "dsfid";
+    field @FlaggedApi("com.android.nfc.module.flags.nfcstack_26q4_updates") public static final String EXTRA_RESP_FLAGS = "respflags";
   }
 
   public interface TagTechnology extends java.io.Closeable {

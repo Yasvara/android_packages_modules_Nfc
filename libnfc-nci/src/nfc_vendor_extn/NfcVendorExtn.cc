@@ -92,7 +92,7 @@ namespace {
     if (!f_path.empty()) return f_path;
 
     // load default file if the desired file not found.
-      return searchLibPath("libnfc_vendor_extn.so");
+    return searchLibPath("libnfc_vendor_extn.so");
   }
 }  // namespace
 

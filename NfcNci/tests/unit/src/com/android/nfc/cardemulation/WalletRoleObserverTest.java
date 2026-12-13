@@ -32,17 +32,14 @@ import android.nfc.PackageAndUser;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.permission.flags.Flags;
-import android.util.Pair;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
-
-import com.google.common.collect.ImmutableList;
 
 import com.android.dx.mockito.inline.extended.ExtendedMockito;
 import com.android.nfc.NfcEventLog;
 import com.android.nfc.NfcInjector;
-import com.android.nfc.NfcService;
-import com.android.nfc.NfcStatsLog;
+
+import com.google.common.collect.ImmutableList;
 
 import org.junit.After;
 import org.junit.Before;
@@ -54,7 +51,6 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.mockito.MockitoSession;
 import org.mockito.quality.Strictness;
-
 
 import java.util.List;
 import java.util.concurrent.Executor;
@@ -70,35 +66,26 @@ public class WalletRoleObserverTest {
     private MockitoSession mStaticMockSession;
 
     WalletRoleObserver mWalletRoleObserver;
-    @Mock
-    Context mContext;
-    @Mock
-    RoleManager mRoleManager;
-    @Mock
-    WalletRoleObserver.Callback mCallback;
-    @Mock
-    Executor mExecutor;
-    @Mock
-    NfcInjector mNfcInjector;
-    @Mock
-    NfcEventLog mNfcEventLog;
-    @Mock
-    UserManager mUserManager;
-    @Captor
-    ArgumentCaptor<String> mRoleNameCaptor;
-    @Captor
-    ArgumentCaptor<UserHandle> mUserHandlerCaptor;
-    @Captor
-    ArgumentCaptor<Executor> mExecutorCaptor;
-    @Captor
-    ArgumentCaptor<String> mRoleHolderCaptor;
+    @Mock Context mContext;
+    @Mock RoleManager mRoleManager;
+    @Mock WalletRoleObserver.Callback mCallback;
+    @Mock Executor mExecutor;
+    @Mock NfcInjector mNfcInjector;
+    @Mock NfcEventLog mNfcEventLog;
+    @Mock UserManager mUserManager;
+    @Captor ArgumentCaptor<String> mRoleNameCaptor;
+    @Captor ArgumentCaptor<UserHandle> mUserHandlerCaptor;
+    @Captor ArgumentCaptor<Executor> mExecutorCaptor;
+    @Captor ArgumentCaptor<String> mRoleHolderCaptor;
+
     @Before
     public void setUp() {
-        mStaticMockSession = ExtendedMockito.mockitoSession()
-                .mockStatic(ActivityManager.class)
-                .mockStatic(Flags.class)
-                .strictness(Strictness.LENIENT)
-                .startMocking();
+        mStaticMockSession =
+                ExtendedMockito.mockitoSession()
+                        .mockStatic(ActivityManager.class)
+                        .mockStatic(Flags.class)
+                        .strictness(Strictness.LENIENT)
+                        .startMocking();
         MockitoAnnotations.initMocks(this);
         when(mContext.getMainExecutor()).thenReturn(mExecutor);
         when(mNfcInjector.getNfcEventLog()).thenReturn(mNfcEventLog);
@@ -109,7 +96,7 @@ public class WalletRoleObserverTest {
         when(mContext.getSystemService(eq(UserManager.class))).thenReturn(mUserManager);
         when(Flags.walletRoleCrossUserEnabled()).thenReturn(false);
         mWalletRoleObserver =
-            new WalletRoleObserver(mContext, mRoleManager, mCallback, mNfcInjector);
+                new WalletRoleObserver(mContext, mRoleManager, mCallback, mNfcInjector);
     }
 
     @After
@@ -120,8 +107,9 @@ public class WalletRoleObserverTest {
     @Test
     public void testConstructor() {
         verify(mContext).getMainExecutor();
-        verify(mRoleManager).addOnRoleHoldersChangedListenerAsUser(mExecutorCaptor.capture(),any(),
-                mUserHandlerCaptor.capture());
+        verify(mRoleManager)
+                .addOnRoleHoldersChangedListenerAsUser(
+                        mExecutorCaptor.capture(), any(), mUserHandlerCaptor.capture());
         assertEquals(mExecutor, mExecutorCaptor.getValue());
         assertEquals(UserHandle.ALL, mUserHandlerCaptor.getValue());
     }
@@ -130,14 +118,14 @@ public class WalletRoleObserverTest {
     public void testGetDefaultWalletRoleHolder_roleAvailable_returnsTheHolder() {
         List<String> roleHolders = ImmutableList.of(WALLET_ROLE_HOLDER);
         when(mRoleManager.isRoleAvailable(eq(RoleManager.ROLE_WALLET))).thenReturn(true);
-        when(mRoleManager.getRoleHoldersAsUser(eq(RoleManager.ROLE_WALLET),
-                eq(USER_HANDLE))).thenReturn(roleHolders);
+        when(mRoleManager.getRoleHoldersAsUser(eq(RoleManager.ROLE_WALLET), eq(USER_HANDLE)))
+                .thenReturn(roleHolders);
 
         PackageAndUser roleHolder = mWalletRoleObserver.getDefaultWalletRoleHolder(USER_ID);
 
         verify(mRoleManager).isRoleAvailable(mRoleNameCaptor.capture());
-        verify(mRoleManager).getRoleHoldersAsUser(mRoleNameCaptor.capture(),
-                mUserHandlerCaptor.capture());
+        verify(mRoleManager)
+                .getRoleHoldersAsUser(mRoleNameCaptor.capture(), mUserHandlerCaptor.capture());
         assertEquals(WALLET_ROLE_HOLDER, roleHolder.getPackage());
         assertEquals(USER_ID, roleHolder.getUserId());
         assertEquals(RoleManager.ROLE_WALLET, mRoleNameCaptor.getAllValues().get(0));
@@ -149,14 +137,14 @@ public class WalletRoleObserverTest {
         when(Flags.walletRoleCrossUserEnabled()).thenReturn(true);
 
         List<String> roleHolders = ImmutableList.of(WALLET_ROLE_HOLDER);
-        when(mRoleManager.getRoleHoldersAsUser(eq(RoleManager.ROLE_WALLET),
-                eq(USER_HANDLE))).thenReturn(roleHolders);
+        when(mRoleManager.getRoleHoldersAsUser(eq(RoleManager.ROLE_WALLET), eq(USER_HANDLE)))
+                .thenReturn(roleHolders);
 
         PackageAndUser roleHolder = mWalletRoleObserver.getDefaultWalletRoleHolder(USER_ID);
 
         verify(mRoleManager).getActiveUserForRole(mRoleNameCaptor.capture());
-        verify(mRoleManager).getRoleHoldersAsUser(mRoleNameCaptor.capture(),
-                mUserHandlerCaptor.capture());
+        verify(mRoleManager)
+                .getRoleHoldersAsUser(mRoleNameCaptor.capture(), mUserHandlerCaptor.capture());
         assertEquals(WALLET_ROLE_HOLDER, roleHolder.getPackage());
         assertEquals(USER_ID, roleHolder.getUserId());
         assertEquals(RoleManager.ROLE_WALLET, mRoleNameCaptor.getAllValues().get(0));
@@ -173,14 +161,14 @@ public class WalletRoleObserverTest {
         when(mRoleManager.getActiveUserForRole(RoleManager.ROLE_WALLET)).thenReturn(otherUser);
 
         List<String> roleHolders = ImmutableList.of(WALLET_ROLE_HOLDER);
-        when(mRoleManager.getRoleHoldersAsUser(eq(RoleManager.ROLE_WALLET),
-                eq(otherUser))).thenReturn(roleHolders);
+        when(mRoleManager.getRoleHoldersAsUser(eq(RoleManager.ROLE_WALLET), eq(otherUser)))
+                .thenReturn(roleHolders);
 
         PackageAndUser roleHolder = mWalletRoleObserver.getDefaultWalletRoleHolder(USER_ID);
 
         verify(mRoleManager).getActiveUserForRole(mRoleNameCaptor.capture());
-        verify(mRoleManager).getRoleHoldersAsUser(mRoleNameCaptor.capture(),
-                mUserHandlerCaptor.capture());
+        verify(mRoleManager)
+                .getRoleHoldersAsUser(mRoleNameCaptor.capture(), mUserHandlerCaptor.capture());
         assertEquals(WALLET_ROLE_HOLDER, roleHolder.getPackage());
         assertEquals(otherUserId, roleHolder.getUserId());
         assertEquals(RoleManager.ROLE_WALLET, mRoleNameCaptor.getAllValues().get(0));
@@ -199,8 +187,8 @@ public class WalletRoleObserverTest {
         List<String> roleHolders = ImmutableList.of(WALLET_ROLE_HOLDER);
         when(mRoleManager.getRoleHoldersAsUser(eq(RoleManager.ROLE_WALLET), eq(USER_HANDLE)))
                 .thenReturn(roleHolders);
-        mWalletRoleObserver.mOnRoleHoldersChangedListener
-                .onRoleHoldersChanged(RoleManager.ROLE_WALLET, USER_HANDLE);
+        mWalletRoleObserver.mOnRoleHoldersChangedListener.onRoleHoldersChanged(
+                RoleManager.ROLE_WALLET, USER_HANDLE);
 
         verify(mRoleManager).getRoleHoldersAsUser(mRoleNameCaptor.capture(), eq(USER_HANDLE));
         verify(mCallback).onWalletRoleHolderChanged(mRoleHolderCaptor.capture(), eq(USER_ID));
@@ -213,12 +201,11 @@ public class WalletRoleObserverTest {
         when(Flags.walletRoleCrossUserEnabled()).thenReturn(true);
 
         List<String> roleHolders = ImmutableList.of(WALLET_ROLE_HOLDER);
-        when(mRoleManager.getActiveUserForRole(RoleManager.ROLE_WALLET))
-                .thenReturn(USER_HANDLE);
+        when(mRoleManager.getActiveUserForRole(RoleManager.ROLE_WALLET)).thenReturn(USER_HANDLE);
         when(mRoleManager.getRoleHoldersAsUser(eq(RoleManager.ROLE_WALLET), eq(USER_HANDLE)))
                 .thenReturn(roleHolders);
-        mWalletRoleObserver.mOnRoleHoldersChangedListener
-                .onRoleHoldersChanged(RoleManager.ROLE_WALLET, USER_HANDLE);
+        mWalletRoleObserver.mOnRoleHoldersChangedListener.onRoleHoldersChanged(
+                RoleManager.ROLE_WALLET, USER_HANDLE);
 
         verify(mRoleManager).getRoleHoldersAsUser(mRoleNameCaptor.capture(), eq(USER_HANDLE));
         verify(mCallback).onWalletRoleHolderChanged(mRoleHolderCaptor.capture(), eq(USER_ID));
@@ -228,8 +215,8 @@ public class WalletRoleObserverTest {
 
     @Test
     public void testCallbackNotFiringOnRoleChange_roleNonWallet() {
-        mWalletRoleObserver.mOnRoleHoldersChangedListener
-                .onRoleHoldersChanged(RoleManager.ROLE_ASSISTANT, USER_HANDLE);
+        mWalletRoleObserver.mOnRoleHoldersChangedListener.onRoleHoldersChanged(
+                RoleManager.ROLE_ASSISTANT, USER_HANDLE);
 
         verifyNoMoreInteractions(mCallback);
     }
@@ -238,17 +225,40 @@ public class WalletRoleObserverTest {
     public void testOnUserSwitched_callsCallback() {
         List<String> roleHolders = ImmutableList.of(WALLET_ROLE_HOLDER);
         when(mRoleManager.isRoleAvailable(eq(RoleManager.ROLE_WALLET))).thenReturn(true);
-        when(mRoleManager.getRoleHoldersAsUser(eq(RoleManager.ROLE_WALLET),
-                eq(USER_HANDLE))).thenReturn(roleHolders);
+        when(mRoleManager.getRoleHoldersAsUser(eq(RoleManager.ROLE_WALLET), eq(USER_HANDLE)))
+                .thenReturn(roleHolders);
 
         mWalletRoleObserver.onUserSwitched(USER_ID);
         verify(mRoleManager).isRoleAvailable(mRoleNameCaptor.capture());
-        verify(mRoleManager).getRoleHoldersAsUser(mRoleNameCaptor.capture(),
-                mUserHandlerCaptor.capture());
+        verify(mRoleManager)
+                .getRoleHoldersAsUser(mRoleNameCaptor.capture(), mUserHandlerCaptor.capture());
         verify(mCallback).onWalletRoleHolderChanged(mRoleHolderCaptor.capture(), eq(USER_ID));
         assertEquals(WALLET_ROLE_HOLDER, mRoleHolderCaptor.getValue());
         assertEquals(RoleManager.ROLE_WALLET, mRoleNameCaptor.getAllValues().get(0));
         assertEquals(RoleManager.ROLE_WALLET, mRoleNameCaptor.getAllValues().get(1));
     }
 
+    @Test
+    public void testGetDefaultWalletRoleHolder_createContextAsUserThrows_returnsNull() {
+        int nonExistentUserId = 128;
+        when(mContext.createContextAsUser(eq(UserHandle.of(nonExistentUserId)), anyInt()))
+                .thenThrow(new IllegalStateException("Own package not found"));
+
+        PackageAndUser roleHolder =
+                mWalletRoleObserver.getDefaultWalletRoleHolder(nonExistentUserId);
+
+        assertNull(roleHolder.getPackage());
+        assertEquals(nonExistentUserId, roleHolder.getUserId());
+    }
+
+    @Test
+    public void testRoleHolderChangedListener_createContextAsUserThrows_doesNotCrash() {
+        when(mContext.createContextAsUser(any(), anyInt()))
+                .thenThrow(new IllegalStateException("Own package not found"));
+
+        mWalletRoleObserver.mOnRoleHoldersChangedListener.onRoleHoldersChanged(
+                RoleManager.ROLE_WALLET, USER_HANDLE);
+
+        verifyNoMoreInteractions(mCallback);
+    }
 }

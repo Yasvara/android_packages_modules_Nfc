@@ -127,9 +127,6 @@ tNFA_STATUS NFA_EeGetInfo(uint8_t* p_num_nfcee, tNFA_EE_INFO* p_info) {
         (p_cb->ee_status & NFA_EE_STATUS_MEP_MASK)) {
       continue;
     }
-    LOG(DEBUG) << StringPrintf(
-        "%s:  xx=%d max_ret=%d, num_ret=%d nfcee_id=0x%x ee_status=0x%x",
-        __func__, xx, max_ret, num_ret, p_cb->nfcee_id, p_cb->ee_status);
     p_info->ee_handle = NFA_HANDLE_GROUP_EE | (tNFA_HANDLE)p_cb->nfcee_id;
     p_info->ee_status = p_cb->ee_status;
     p_info->num_interface = p_cb->num_interface;
@@ -137,6 +134,12 @@ tNFA_STATUS NFA_EeGetInfo(uint8_t* p_num_nfcee, tNFA_EE_INFO* p_info) {
     p_info->la_protocol = p_cb->la_protocol;
     p_info->lb_protocol = p_cb->lb_protocol;
     p_info->lf_protocol = p_cb->lf_protocol;
+
+    LOG(DEBUG) << StringPrintf(
+        "%s:  xx=%d nfcee_id=0x%x ee_status=0x%x la=0x%x lb=0x%x lf=0x%x",
+        __func__, xx, p_cb->nfcee_id, p_cb->ee_status, p_cb->la_protocol,
+        p_cb->lb_protocol, p_cb->lf_protocol);
+
     memcpy(p_info->ee_interface, p_cb->ee_interface, p_cb->num_interface);
     memcpy(p_info->ee_tlv, p_cb->ee_tlv, p_cb->num_tlvs * sizeof(tNFA_EE_TLV));
     p_info->ee_power_supply_status = p_cb->ee_power_supply_status;
@@ -252,6 +255,33 @@ tNFA_STATUS NFA_EeRegister(tNFA_EE_CBACK* p_cback) {
   return status;
 }
 
+/*******************************************************************************
+**
+** Function         NFA_EeAdd
+**
+** Description      This function discovers and enables the available NFCEE's
+**
+** Returns          void
+**
+*******************************************************************************/
+void NFA_EeAdd(void) {
+  tNFA_EE_API_ADD_EE* p_msg;
+
+  LOG(VERBOSE) << StringPrintf("%s Enter", __func__);
+
+  if (gki_utils == nullptr) {
+    gki_utils = new GkiUtils();
+  }
+
+  p_msg = (tNFA_EE_API_ADD_EE*)gki_utils->getbuf(sizeof(tNFA_EE_API_ADD_EE));
+  if (p_msg != nullptr) {
+    p_msg->hdr.event = NFA_EE_API_ADD_EE_EVT;
+
+    nfa_sys_sendmsg(p_msg);
+  } else {
+    LOG(ERROR) << StringPrintf("%s p_msg is null", __func__);
+  }
+}
 /*******************************************************************************
 **
 ** Function         NFA_EeDeregister

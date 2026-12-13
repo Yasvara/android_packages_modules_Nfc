@@ -16,6 +16,7 @@
 
 package com.android.nfc;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
@@ -30,10 +31,10 @@ import android.util.Log;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-/** @hide */
+@Hide
 public class NfcWatchdog extends BroadcastReceiver {
     static final String TAG = "NfcWatchdog";
-    static final long NFC_SERVICE_TIMEOUT_MS = 1000;
+    static final long NFC_SERVICE_TIMEOUT_MS = 2000;
     static final long NFC_MONITOR_INTERVAL = 60_000;
     static final String ACTION_WATCHDOG = "android.nfc.intent.action.WATCHDOG";
 
@@ -43,12 +44,12 @@ public class NfcWatchdog extends BroadcastReceiver {
     NfcWatchdog(Context context) {
         mContext = context;
         if (android.nfc.Flags.nfcWatchdog()) {
-            context.registerReceiver(this, new IntentFilter(ACTION_WATCHDOG),
-                    Context.RECEIVER_EXPORTED);
+            context.registerReceiver(
+                    this, new IntentFilter(ACTION_WATCHDOG), Context.RECEIVER_EXPORTED);
         }
     }
 
-    synchronized void  notifyHasReturned() {
+    synchronized void notifyHasReturned() {
         if (mCountDownLatch != null) {
             mCountDownLatch.countDown();
         }
@@ -101,8 +102,7 @@ public class NfcWatchdog extends BroadcastReceiver {
         @Override
         public void run() {
             try {
-                if (!mCountDownLatch.await(NFC_SERVICE_TIMEOUT_MS,
-                            TimeUnit.MILLISECONDS)) {
+                if (!mCountDownLatch.await(NFC_SERVICE_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
                     killNfcProcess();
                 }
                 synchronized (NfcWatchdog.this) {
@@ -118,14 +118,15 @@ public class NfcWatchdog extends BroadcastReceiver {
         if (android.nfc.Flags.nfcWatchdog()) {
             Intent watchdogIntent = new Intent(ACTION_WATCHDOG);
             AlarmManager alarmManager = mContext.getSystemService(AlarmManager.class);
-            PendingIntent pendingIntent = PendingIntent.getBroadcast(
-                mContext, 0, watchdogIntent, PendingIntent.FLAG_IMMUTABLE);
+            PendingIntent pendingIntent =
+                    PendingIntent.getBroadcast(
+                            mContext, 0, watchdogIntent, PendingIntent.FLAG_IMMUTABLE);
             if (alarmManager != null && alarmManager.getNextAlarmClock() == null) {
                 alarmManager.setInexactRepeating(
-                    AlarmManager.ELAPSED_REALTIME,
-                    SystemClock.elapsedRealtime() + NFC_MONITOR_INTERVAL,
-                    NFC_MONITOR_INTERVAL,
-                    pendingIntent);
+                        AlarmManager.ELAPSED_REALTIME,
+                        SystemClock.elapsedRealtime() + NFC_MONITOR_INTERVAL,
+                        NFC_MONITOR_INTERVAL,
+                        pendingIntent);
             }
         }
     }

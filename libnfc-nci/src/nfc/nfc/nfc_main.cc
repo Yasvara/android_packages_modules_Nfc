@@ -57,6 +57,7 @@ using android::base::StringPrintf;
 using android::hardware::nfc::V1_1::NfcEvent;
 
 extern void delete_stack_non_volatile_store(bool forceDelete);
+uint16_t nfc_cmd_compl_timeout = NFC_CMD_CMPL_TIMEOUT;
 
 /****************************************************************************
 ** Declarations
@@ -526,11 +527,6 @@ void nfc_main_handle_hal_evt(tNFC_HAL_EVT_MSG* p_msg) {
           }
           break;
 
-       case HAL_NFC_STATUS_FAILED:
-          LOG(INFO) << StringPrintf("%s; TZ HAL event to switch OFF NFC", __func__);
-          nfc_ncif_event_status(NFC_TZ_SECURE_ZONE_DISABLE_NFC_REVT, HAL_NFC_STATUS_FAILED); /* must trig NFA_DM_TZ_SECURE_ZONE_DISABLE_NFC_EVT */
-          break;
-
         default:
           break;
       }
@@ -798,7 +794,7 @@ void NFC_Init(tHAL_NFC_ENTRY* p_hal_entry_tbl) {
   nfc_cb.p_hal = p_hal_entry_tbl;
   nfc_cb.nfc_state = NFC_STATE_NONE;
   nfc_cb.nci_cmd_window = NCI_MAX_CMD_WINDOW;
-  nfc_cb.nci_wait_rsp_tout = NFC_CMD_CMPL_TIMEOUT;
+  nfc_cb.nci_wait_rsp_tout = nfc_cmd_compl_timeout;
   nfc_cb.p_disc_maps = nfc_interface_mapping;
   nfc_cb.num_disc_maps = NFC_NUM_INTERFACE_MAP;
   nfc_cb.nci_ctrl_size = NCI_CTRL_INIT_SIZE;
@@ -1103,7 +1099,7 @@ tNFC_STATUS NFC_ConnCreate(uint8_t dest_type, uint8_t id, uint8_t protocol,
   uint8_t num_tlv = 0, tlv_size = 0;
   uint8_t param_tlvs[4], *pp;
 
-  LOG(VERBOSE) << StringPrintf("%s", __func__);
+  LOG(VERBOSE) << __func__;
 
   p_cb = nfc_alloc_conn_cb(p_cback);
   if (p_cb) {

@@ -22,6 +22,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assume.assumeFalse;
 import static org.junit.Assume.assumeTrue;
 import static org.mockito.ArgumentMatchers.eq;
@@ -32,6 +33,7 @@ import static org.mockito.Mockito.when;
 
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.Instrumentation;
 import android.app.PendingIntent;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
@@ -60,21 +62,22 @@ import android.nfc.WlcListenerDeviceInfo;
 import android.nfc.cardemulation.ApduServiceInfo;
 import android.nfc.cardemulation.CardEmulation;
 import android.nfc.tech.IsoDep;
+import android.nfc.tech.NfcA;
 import android.nfc.tech.TagTechnology;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.RemoteException;
 import android.os.ResultReceiver;
 import android.os.SystemProperties;
 import android.os.UserHandle;
-import android.platform.test.annotations.RequiresFlagsDisabled;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 
 import androidx.annotation.NonNull;
-import androidx.test.InstrumentationRegistry;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.filters.RequiresDevice;
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.android.compatibility.common.util.PollingCheck;
 import com.android.compatibility.common.util.PropertyUtil;
@@ -125,7 +128,8 @@ public class NfcAdapterTest {
     @Before
     public void setUp() throws NoSuchFieldException {
         MockitoAnnotations.initMocks(this);
-        mContext = spy(new ContextWrapper(InstrumentationRegistry.getContext()));
+        mContext = spy(new ContextWrapper(
+                InstrumentationRegistry.getInstrumentation().getContext()));
         assumeTrue("Device must support NFC", supportsHardware());
 
         NfcAdapter adapter = NfcAdapter.getDefaultAdapter(mContext);
@@ -233,6 +237,10 @@ public class NfcAdapterTest {
         NfcAdapter adapter = getDefaultAdapter();
         assumeTrue("Device must support secure NFC", adapter.isSecureNfcSupported());
 
+        if (adapter.isSecureNfcEnabled()) {
+            adapter.enableSecureNfc(/* enable = */ false);
+        }
+
         assertTrue(adapter.enableSecureNfc(/* enable = */ true));
         assertTrue(adapter.isSecureNfcEnabled());
 
@@ -268,32 +276,36 @@ public class NfcAdapterTest {
     public void testEnableThenDisableControllerAlwaysOnSupported()
         throws NoSuchFieldException, InterruptedException, RemoteException {
         NfcAdapter adapter = getDefaultAdapter();
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-            .getUiAutomation().adoptShellPermissionIdentity(NFC_SET_CONTROLLER_ALWAYS_ON);
-        assumeTrue("Device must support controller always on",
-            adapter.isControllerAlwaysOnSupported());
-        NfcControllerAlwaysOnListener cb = null;
-        CountDownLatch countDownLatch;
         try {
-            countDownLatch = new CountDownLatch(1);
-            cb = new NfcControllerAlwaysOnListener(countDownLatch);
-            adapter.registerControllerAlwaysOnListener(Executors.newSingleThreadExecutor(), cb);
-            assertTrue(adapter.setControllerAlwaysOn(true));
-            assertTrue(countDownLatch.await(1, TimeUnit.SECONDS));
-            assertTrue(adapter.isControllerAlwaysOn());
-            adapter.unregisterControllerAlwaysOnListener(cb);
-
-            countDownLatch = new CountDownLatch(1);
-            cb = new NfcControllerAlwaysOnListener(countDownLatch);
-            adapter.registerControllerAlwaysOnListener(Executors.newSingleThreadExecutor(), cb);
-            assertTrue(adapter.setControllerAlwaysOn(false));
-            assertTrue(countDownLatch.await(1, TimeUnit.SECONDS));
-            assertFalse(adapter.isControllerAlwaysOn());
-            adapter.unregisterControllerAlwaysOnListener(cb);
-        } finally {
-            if (cb != null)
+            InstrumentationRegistry.getInstrumentation()
+                .getUiAutomation().adoptShellPermissionIdentity(NFC_SET_CONTROLLER_ALWAYS_ON);
+            assumeTrue("Device must support controller always on",
+                    adapter.isControllerAlwaysOnSupported());
+            NfcControllerAlwaysOnListener cb = null;
+            CountDownLatch countDownLatch;
+            try {
+                countDownLatch = new CountDownLatch(1);
+                cb = new NfcControllerAlwaysOnListener(countDownLatch);
+                adapter.registerControllerAlwaysOnListener(Executors.newSingleThreadExecutor(), cb);
+                assertTrue(adapter.setControllerAlwaysOn(true));
+                assertTrue(countDownLatch.await(1, TimeUnit.SECONDS));
+                assertTrue(adapter.isControllerAlwaysOn());
                 adapter.unregisterControllerAlwaysOnListener(cb);
-            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+
+                countDownLatch = new CountDownLatch(1);
+                cb = new NfcControllerAlwaysOnListener(countDownLatch);
+                adapter.registerControllerAlwaysOnListener(Executors.newSingleThreadExecutor(), cb);
+                assertTrue(adapter.setControllerAlwaysOn(false));
+                assertTrue(countDownLatch.await(1, TimeUnit.SECONDS));
+                assertFalse(adapter.isControllerAlwaysOn());
+                adapter.unregisterControllerAlwaysOnListener(cb);
+            } finally {
+                if (cb != null) {
+                    adapter.unregisterControllerAlwaysOnListener(cb);
+                }
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation()
                 .getUiAutomation().dropShellPermissionIdentity();
         }
 
@@ -389,73 +401,6 @@ public class NfcAdapterTest {
 
     @Test
     @RequiresFlagsEnabled(android.nfc.Flags.FLAG_NFC_OBSERVE_MODE)
-    @RequiresFlagsDisabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
-    public void testAllowTransaction() {
-        assumeTrue(getVendorApiLevel() > 202404);
-        ComponentName originalDefault = null;
-        NfcAdapter adapter = getDefaultAdapter();
-        adapter.notifyHceDeactivated();
-        try {
-            originalDefault = setDefaultPaymentService(CtsMyHostApduService.class);
-            CardEmulationTest.ensurePreferredService(CtsMyHostApduService.class, mContext);
-            assumeObserveModeSupported(adapter);
-            boolean result = adapter.setObserveModeEnabled(false);
-            assertTrue(result);
-        } finally {
-            setDefaultPaymentService(originalDefault);
-            adapter.notifyHceDeactivated();
-        }
-    }
-
-    @Test
-    @RequiresFlagsEnabled(android.nfc.Flags.FLAG_NFC_OBSERVE_MODE)
-    @RequiresFlagsDisabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
-    public void testDisallowTransaction() {
-        assumeTrue(getVendorApiLevel() > 202404);
-        ComponentName originalDefault = null;
-        NfcAdapter adapter = getDefaultAdapter();
-        adapter.notifyHceDeactivated();
-        try {
-            originalDefault = setDefaultPaymentService(CtsMyHostApduService.class);
-
-            assumeObserveModeSupported(adapter);
-            boolean result = adapter.setObserveModeEnabled(true);
-            assertTrue(result);
-        } finally {
-            setDefaultPaymentService(originalDefault);
-            adapter.notifyHceDeactivated();
-        }
-    }
-
-
-    @Test
-    @RequiresFlagsEnabled(android.nfc.Flags.FLAG_NFC_OBSERVE_MODE)
-    @RequiresFlagsDisabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
-    public void testDefaultObserveModePaymentDynamic() {
-        assumeTrue(getVendorApiLevel() > 202404);
-        ComponentName originalDefault = null;
-        NfcAdapter adapter = getDefaultAdapter();
-        adapter.notifyHceDeactivated();
-        CardEmulation cardEmulation = CardEmulation.getInstance(adapter);
-        try {
-            cardEmulation.setShouldDefaultToObserveModeForService(new ComponentName(mContext,
-                    CustomHostApduService.class), true);
-            originalDefault = setDefaultPaymentService(CustomHostApduService.class);
-            CardEmulationTest.ensurePreferredService(CustomHostApduService.class, mContext);
-            assertTrue(adapter.isObserveModeEnabled());
-            setDefaultPaymentService(CtsMyHostApduService.class);
-            CardEmulationTest.ensurePreferredService(CtsMyHostApduService.class, mContext);
-            assertFalse(adapter.isObserveModeEnabled());
-        } finally {
-            cardEmulation.setShouldDefaultToObserveModeForService(new ComponentName(mContext,
-                    CustomHostApduService.class), false);
-            setDefaultPaymentService(originalDefault);
-            adapter.notifyHceDeactivated();
-        }
-    }
-
-    @Test
-    @RequiresFlagsEnabled(android.nfc.Flags.FLAG_NFC_OBSERVE_MODE)
     public void testDefaultObserveModeForegroundDynamic() {
         assumeTrue(getVendorApiLevel() > 202404);
         NfcAdapter adapter = getDefaultAdapter();
@@ -532,27 +477,6 @@ public class NfcAdapterTest {
 
     @Test
     @RequiresFlagsEnabled(android.nfc.Flags.FLAG_NFC_OBSERVE_MODE)
-    @RequiresFlagsDisabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
-    public void testDefaultObserveModePayment() {
-        assumeTrue(getVendorApiLevel() > 202404);
-        ComponentName originalDefault = null;
-        NfcAdapter adapter = getDefaultAdapter();
-        adapter.notifyHceDeactivated();
-        try {
-            originalDefault = setDefaultPaymentService(BackgroundHostApduService.class);
-            CardEmulationTest.ensurePreferredService(BackgroundHostApduService.class, mContext);
-            assertTrue(adapter.isObserveModeEnabled());
-            setDefaultPaymentService(CtsMyHostApduService.class);
-            CardEmulationTest.ensurePreferredService(CtsMyHostApduService.class, mContext);
-            assertFalse(adapter.isObserveModeEnabled());
-        } finally {
-            setDefaultPaymentService(originalDefault);
-            adapter.notifyHceDeactivated();
-        }
-    }
-
-    @Test
-    @RequiresFlagsEnabled(android.nfc.Flags.FLAG_NFC_OBSERVE_MODE)
     public void testDefaultObserveModeForeground() {
         assumeTrue(getVendorApiLevel() > 202404);
         NfcAdapter adapter = getDefaultAdapter();
@@ -600,10 +524,7 @@ public class NfcAdapterTest {
     }
 
     @Test
-    @RequiresFlagsEnabled({
-            com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q2_UPDATES,
-            android.nfc.Flags.FLAG_NFC_OBSERVE_MODE
-    })
+    @RequiresFlagsEnabled(android.nfc.Flags.FLAG_NFC_OBSERVE_MODE)
     public void testAllowOneTransaction() throws Exception {
         assumeTrue(getVendorApiLevel() > 202404);
         NfcAdapter adapter = getDefaultAdapter();
@@ -848,34 +769,31 @@ public class NfcAdapterTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(com.android.nfc.module.flags.Flags.FLAG_OEM_EXTENSION_25Q4)
     public void testIsExitFramesSupported() {
         NfcAdapter adapter = getDefaultAdapter();
         adapter.isExitFramesSupported();
     }
 
     @Test
-    @RequiresFlagsEnabled(com.android.nfc.module.flags.Flags.FLAG_NFC_POWER_SAVING_MODE)
     public void testTogglePowerSavingMode() {
         assumeTrue(getDefaultAdapter().isPowerSavingModeSupported());
 
         NfcAdapter adapter = getDefaultAdapter();
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-                .getUiAutomation().adoptShellPermissionIdentity(NFC_SET_CONTROLLER_ALWAYS_ON);
         try {
+            InstrumentationRegistry.getInstrumentation()
+                    .getUiAutomation().adoptShellPermissionIdentity(NFC_SET_CONTROLLER_ALWAYS_ON);
             adapter.setPowerSavingMode(true);
             assertTrue(adapter.isPowerSavingModeEnabled());
 
             adapter.setPowerSavingMode(false);
             assertFalse(adapter.isPowerSavingModeEnabled());
         } finally {
-            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            InstrumentationRegistry.getInstrumentation()
                     .getUiAutomation().dropShellPermissionIdentity();
         }
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_NFC_OEM_EXTENSION)
     public void testOemExtension() throws InterruptedException {
         CountDownLatch tagDetectedCountDownLatch = new CountDownLatch(3);
         NfcAdapter nfcAdapter = getDefaultAdapter();
@@ -961,39 +879,37 @@ public class NfcAdapterTest {
                 entries.getFirst().getNfceeId();
             }
 
-            if (com.android.nfc.module.flags.Flags.oemExtension25q4()) {
-                nfcOemExtension.overwriteRoutingTable(PROTOCOL_AND_TECHNOLOGY_ROUTE_ESE,
-                        PROTOCOL_AND_TECHNOLOGY_ROUTE_ESE, PROTOCOL_AND_TECHNOLOGY_ROUTE_UNSET,
-                        PROTOCOL_AND_TECHNOLOGY_ROUTE_UNSET, PROTOCOL_AND_TECHNOLOGY_ROUTE_UNSET);
+            nfcOemExtension.overwriteRoutingTable(PROTOCOL_AND_TECHNOLOGY_ROUTE_ESE,
+                    PROTOCOL_AND_TECHNOLOGY_ROUTE_ESE, PROTOCOL_AND_TECHNOLOGY_ROUTE_UNSET,
+                    PROTOCOL_AND_TECHNOLOGY_ROUTE_UNSET, PROTOCOL_AND_TECHNOLOGY_ROUTE_UNSET);
 
-                entries = nfcOemExtension.getRoutingTable();
-                assertThat(entries).isNotNull();
-                for (NfcRoutingTableEntry entry : entries) {
-                    switch (entry.getType()) {
-                        case TYPE_AID:
-                            ((RoutingTableAidEntry) entry).getAid();
-                            break;
-                        case TYPE_PROTOCOL:
-                            ((RoutingTableProtocolEntry) entry).getProtocol();
-                            break;
-                        case TYPE_TECHNOLOGY:
-                            ((RoutingTableTechnologyEntry) entry).getTechnology();
-                            break;
-                        case TYPE_SYSTEM_CODE:
-                            ((RoutingTableSystemCodeEntry) entry).getSystemCode();
-                            break;
-                        default:
-                    }
-                    assertThat(entries.getFirst().getRouteType())
-                            .isAnyOf(
-                                    PROTOCOL_AND_TECHNOLOGY_ROUTE_DH,
-                                    PROTOCOL_AND_TECHNOLOGY_ROUTE_ESE,
-                                    PROTOCOL_AND_TECHNOLOGY_ROUTE_UICC,
-                                    PROTOCOL_AND_TECHNOLOGY_ROUTE_UNSET,
-                                    PROTOCOL_AND_TECHNOLOGY_ROUTE_DEFAULT,
-                                    PROTOCOL_AND_TECHNOLOGY_ROUTE_NDEF_NFCEE);
-                    entries.getFirst().getNfceeId();
+            entries = nfcOemExtension.getRoutingTable();
+            assertThat(entries).isNotNull();
+            for (NfcRoutingTableEntry entry : entries) {
+                switch (entry.getType()) {
+                    case TYPE_AID:
+                        ((RoutingTableAidEntry) entry).getAid();
+                        break;
+                    case TYPE_PROTOCOL:
+                        ((RoutingTableProtocolEntry) entry).getProtocol();
+                        break;
+                    case TYPE_TECHNOLOGY:
+                        ((RoutingTableTechnologyEntry) entry).getTechnology();
+                        break;
+                    case TYPE_SYSTEM_CODE:
+                        ((RoutingTableSystemCodeEntry) entry).getSystemCode();
+                        break;
+                    default:
                 }
+                assertThat(entries.getFirst().getRouteType())
+                        .isAnyOf(
+                                PROTOCOL_AND_TECHNOLOGY_ROUTE_DH,
+                                PROTOCOL_AND_TECHNOLOGY_ROUTE_ESE,
+                                PROTOCOL_AND_TECHNOLOGY_ROUTE_UICC,
+                                PROTOCOL_AND_TECHNOLOGY_ROUTE_UNSET,
+                                PROTOCOL_AND_TECHNOLOGY_ROUTE_DEFAULT,
+                                PROTOCOL_AND_TECHNOLOGY_ROUTE_NDEF_NFCEE);
+                entries.getFirst().getNfceeId();
             }
             nfcOemExtension.forceRoutingTableCommit();
             assertEquals(MAX_POLLING_PAUSE_TIMEOUT,
@@ -1005,7 +921,6 @@ public class NfcAdapterTest {
 
     @Test
     @RequiresDevice
-    @RequiresFlagsEnabled(com.android.nfc.module.flags.Flags.FLAG_OEM_EXTENSION_25Q4)
     public void testOemExtensionEmulateNfcTechnologyATag()
             throws InterruptedException, RemoteException {
         NfcAdapter nfcAdapter = getDefaultAdapter();
@@ -1024,7 +939,6 @@ public class NfcAdapterTest {
     @Test
     @RequiresDevice
     @Ignore("b/404565741")
-    @RequiresFlagsEnabled(Flags.FLAG_NFC_OEM_EXTENSION)
     public void testOemExtensionMaybeTriggerFirmwareUpdateWhenEnabled()
             throws InterruptedException, RemoteException {
         NfcAdapter nfcAdapter = getDefaultAdapter();
@@ -1037,7 +951,6 @@ public class NfcAdapterTest {
     @Test
     @RequiresDevice
     @Ignore("b/404565741")
-    @RequiresFlagsEnabled(Flags.FLAG_NFC_OEM_EXTENSION)
     public void testOemExtensionMaybeTriggerFirmwareUpdateWhenDisabled()
             throws InterruptedException, RemoteException {
         NfcAdapter nfcAdapter = getDefaultAdapter();
@@ -1051,7 +964,6 @@ public class NfcAdapterTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_NFC_OEM_EXTENSION)
     public void testOemExtensionTriggerInitialization()
             throws InterruptedException, RemoteException {
         NfcAdapter nfcAdapter = getDefaultAdapter();
@@ -1062,7 +974,6 @@ public class NfcAdapterTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_NFC_OEM_EXTENSION)
     public void testOemExtensionCallback()
             throws RemoteException, InterruptedException {
         CountDownLatch tagDetectedCountDownLatch = new CountDownLatch(5);
@@ -1071,7 +982,7 @@ public class NfcAdapterTest {
         NfcOemExtension nfcOemExtension = nfcAdapter.getNfcOemExtension();
 
         assertNotNull(nfcOemExtension);
-        NfcOemExtension.Callback cb = new NfcOemExtensionCallback(tagDetectedCountDownLatch);
+        NfcOemExtensionCallback cb = new NfcOemExtensionCallback(tagDetectedCountDownLatch);
         try {
             nfcOemExtension.registerCallback(
                     Executors.newSingleThreadExecutor(), cb);
@@ -1139,6 +1050,8 @@ public class NfcAdapterTest {
             callback.onEeListenActivated(true);
             callback.onEeUpdated();
 
+
+
             // Test onGetOemAppSearchIntent
             List<String> packages = new ArrayList<>();
             packages.add("com.example.app1");
@@ -1182,50 +1095,159 @@ public class NfcAdapterTest {
             callback.onExtractOemPackages(null, packageReceiver);
             latch.await();
             assertNotNull(packageReceiver.getResultData());
+
         } finally {
             nfcOemExtension.unregisterCallback(cb);
         }
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_NFC_OEM_EXTENSION)
+    @RequiresFlagsEnabled(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q4_UPDATES)
+    public void testOemExtensionCallback_26q4() throws Exception {
+        NfcAdapter nfcAdapter = getDefaultAdapter();
+        assertNotNull(nfcAdapter);
+        NfcOemExtension nfcOemExtension = nfcAdapter.getNfcOemExtension();
+        assertNotNull(nfcOemExtension);
+        CountDownLatch latch = new CountDownLatch(1);
+        NfcOemExtensionCallback cb = new NfcOemExtensionCallback(latch);
+        try {
+            nfcOemExtension.registerCallback(
+                    Executors.newSingleThreadExecutor(), cb);
+            NfcOemExtension.NfcOemExtensionCallback callback =
+                    nfcOemExtension.getOemNfcExtensionCallback();
+            assertNotNull(callback);
+
+            // Test onLaunchTechListChooserActivity
+            Intent techListIntent = new Intent("test.action.TECH_LIST");
+            callback.onLaunchTechListChooserActivity(techListIntent);
+            assertTrue(cb.mLaunchTechListLatch.await(500, TimeUnit.MILLISECONDS));
+            assertEquals(techListIntent.getAction(), cb.mLaunchIntentTechList.getAction());
+
+            // Test onLaunchConfirmConnectToWifiNetworkActivity
+            Intent wifiIntent = new Intent("test.action.WIFI");
+            callback.onLaunchConfirmConnectToWifiNetworkActivity(wifiIntent);
+            assertTrue(cb.mLaunchWifiLatch.await(500, TimeUnit.MILLISECONDS));
+            assertEquals(wifiIntent.getAction(), cb.mLaunchIntentWifi.getAction());
+
+            // Test onLaunchConfirmConnectActivity
+            Intent connectIntent = new Intent("test.action.CONNECT");
+            callback.onLaunchConfirmConnectActivity(connectIntent);
+            assertTrue(cb.mLaunchConnectLatch.await(500, TimeUnit.MILLISECONDS));
+            assertEquals(connectIntent.getAction(), cb.mLaunchIntentConnect.getAction());
+
+            // Test onEeAidSelected
+            byte[] aid = new byte[] { 0x01, 0x02 };
+            callback.onEeAidSelected(aid, "eSE");
+            assertTrue(cb.mEeAidSelectedLatch.await(500, TimeUnit.MILLISECONDS));
+            assertArrayEquals(aid, cb.mSelectedAid);
+            assertEquals("eSE", cb.mSelectedEeNameAid);
+
+            // Test onEeProtocolSelected
+            callback.onEeProtocolSelected(1, "eSE");
+            assertTrue(cb.mEeProtocolSelectedLatch.await(500, TimeUnit.MILLISECONDS));
+            assertEquals(1, cb.mSelectedProtocol);
+            assertEquals("eSE", cb.mSelectedEeNameProtocol);
+
+            // Test onEeTechSelected
+            callback.onEeTechSelected(2, "eSE");
+            assertTrue(cb.mEeTechSelectedLatch.await(500, TimeUnit.MILLISECONDS));
+            assertEquals(2, cb.mSelectedTech);
+            assertEquals("eSE", cb.mSelectedEeNameTech);
+        } finally {
+            nfcOemExtension.unregisterCallback(cb);
+        }
+    }
+
+    @Test
+    @RequiresFlagsEnabled(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q4_UPDATES)
+    public void testOemExtensionCallbackDefaultMethods_26q4() throws Exception {
+        BaseNfcOemExtensionCallback defaultCb =
+                new BaseNfcOemExtensionCallback(new CountDownLatch(1));
+
+        // Test direct invocation of default methods on interface
+        byte[] aid = new byte[] { 0x01, 0x02 };
+        defaultCb.onEeAidSelected(aid, "eSE");
+        defaultCb.onEeProtocolSelected(1, "eSE");
+        defaultCb.onEeTechSelected(2, "eSE");
+
+        Intent intent = new Intent("test.action");
+        Assert.assertThrows(UnsupportedOperationException.class,
+                () -> defaultCb.onLaunchTechListChooserActivity(intent));
+        Assert.assertThrows(UnsupportedOperationException.class,
+                () -> defaultCb.onLaunchConfirmConnectToWifiNetworkActivity(intent));
+        Assert.assertThrows(UnsupportedOperationException.class,
+                () -> defaultCb.onLaunchConfirmConnectActivity(intent));
+
+        // When registered with NfcOemExtension, un-overridden onLaunch* methods
+        // throw RemoteException
+        NfcAdapter nfcAdapter = getDefaultAdapter();
+        assertNotNull(nfcAdapter);
+        NfcOemExtension nfcOemExtension = nfcAdapter.getNfcOemExtension();
+        assertNotNull(nfcOemExtension);
+        try {
+            nfcOemExtension.registerCallback(
+                    Executors.newSingleThreadExecutor(), defaultCb);
+            NfcOemExtension.NfcOemExtensionCallback callback =
+                    nfcOemExtension.getOemNfcExtensionCallback();
+            assertNotNull(callback);
+
+            // Default onEe*Selected callbacks execute cleanly without throwing RemoteException
+            callback.onEeAidSelected(aid, "eSE");
+            callback.onEeProtocolSelected(1, "eSE");
+            callback.onEeTechSelected(2, "eSE");
+
+            // Default onLaunch* callbacks throw RemoteException because they are not implemented
+            Assert.assertThrows(RemoteException.class,
+                    () -> callback.onLaunchTechListChooserActivity(intent));
+            Assert.assertThrows(RemoteException.class,
+                    () -> callback.onLaunchConfirmConnectToWifiNetworkActivity(intent));
+            Assert.assertThrows(RemoteException.class,
+                    () -> callback.onLaunchConfirmConnectActivity(intent));
+        } finally {
+            nfcOemExtension.unregisterCallback(defaultCb);
+        }
+    }
+
+    @Test
     public void testOemExtensionSetControllerAlwaysOn() throws InterruptedException {
         NfcAdapter nfcAdapter = getDefaultAdapter();
         assertNotNull(nfcAdapter);
         NfcOemExtension nfcOemExtension = nfcAdapter.getNfcOemExtension();
         assertNotNull(nfcOemExtension);
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-                .getUiAutomation().adoptShellPermissionIdentity(NFC_SET_CONTROLLER_ALWAYS_ON);
-        assumeTrue("Device must support controller always on",
-            nfcAdapter.isControllerAlwaysOnSupported());
-        NfcControllerAlwaysOnListener cb = null;
-        CountDownLatch countDownLatch;
         try {
-            countDownLatch = new CountDownLatch(1);
-            cb = new NfcControllerAlwaysOnListener(countDownLatch);
-            nfcAdapter.registerControllerAlwaysOnListener(
-                    Executors.newSingleThreadExecutor(), cb);
-            nfcOemExtension.setControllerAlwaysOnMode(NfcOemExtension.ENABLE_TRANSPARENT);
-            assertTrue(countDownLatch.await(1, TimeUnit.SECONDS));
-            nfcAdapter.unregisterControllerAlwaysOnListener(cb);
+            InstrumentationRegistry.getInstrumentation()
+                    .getUiAutomation().adoptShellPermissionIdentity(NFC_SET_CONTROLLER_ALWAYS_ON);
+            assumeTrue("Device must support controller always on",
+                    nfcAdapter.isControllerAlwaysOnSupported());
+            NfcControllerAlwaysOnListener cb = null;
+            CountDownLatch countDownLatch;
+            try {
+                countDownLatch = new CountDownLatch(1);
+                cb = new NfcControllerAlwaysOnListener(countDownLatch);
+                nfcAdapter.registerControllerAlwaysOnListener(
+                        Executors.newSingleThreadExecutor(), cb);
+                nfcOemExtension.setControllerAlwaysOnMode(NfcOemExtension.ENABLE_TRANSPARENT);
+                assertTrue(countDownLatch.await(1, TimeUnit.SECONDS));
+                nfcAdapter.unregisterControllerAlwaysOnListener(cb);
 
-            countDownLatch = new CountDownLatch(1);
-            cb = new NfcControllerAlwaysOnListener(countDownLatch);
-            nfcAdapter.registerControllerAlwaysOnListener(
-                    Executors.newSingleThreadExecutor(), cb);
-            nfcOemExtension.setControllerAlwaysOnMode(NfcOemExtension.DISABLE);
-            assertTrue(countDownLatch.await(1, TimeUnit.SECONDS));
-            nfcAdapter.unregisterControllerAlwaysOnListener(cb);
+                countDownLatch = new CountDownLatch(1);
+                cb = new NfcControllerAlwaysOnListener(countDownLatch);
+                nfcAdapter.registerControllerAlwaysOnListener(
+                        Executors.newSingleThreadExecutor(), cb);
+                nfcOemExtension.setControllerAlwaysOnMode(NfcOemExtension.DISABLE);
+                assertTrue(countDownLatch.await(1, TimeUnit.SECONDS));
+                nfcAdapter.unregisterControllerAlwaysOnListener(cb);
+            } finally {
+                if (cb != null) nfcAdapter.unregisterControllerAlwaysOnListener(cb);
+            }
         } finally {
-            if (cb != null) nfcAdapter.unregisterControllerAlwaysOnListener(cb);
-            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            InstrumentationRegistry.getInstrumentation()
                     .getUiAutomation().dropShellPermissionIdentity();
         }
     }
 
     @Test
     @RequiresDevice
-    @RequiresFlagsEnabled(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q2_UPDATES)
     public void testOemExtensionGetRfDiscoverConfigurations()
             throws InterruptedException, RemoteException {
         NfcAdapter nfcAdapter = getDefaultAdapter();
@@ -1258,9 +1280,14 @@ public class NfcAdapterTest {
     @RequiresFlagsEnabled(com.android.nfc.module.flags.Flags.FLAG_TAP_TO_X)
     public void testGetGestureExchangeAid() {
         NfcAdapter adapter = getDefaultAdapter();
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-                .getUiAutomation().adoptShellPermissionIdentity(PERFORM_GESTURE_EXCHANGE);
-        adapter.getGestureExchangeAid();
+        try {
+            InstrumentationRegistry.getInstrumentation()
+                    .getUiAutomation().adoptShellPermissionIdentity(PERFORM_GESTURE_EXCHANGE);
+            adapter.getGestureExchangeAid();
+        } finally {
+            InstrumentationRegistry.getInstrumentation()
+                    .getUiAutomation().dropShellPermissionIdentity();
+        }
     }
 
     @Test
@@ -1271,13 +1298,17 @@ public class NfcAdapterTest {
         assertNotNull(nfcAdapter);
         NfcAdapter.ReaderCallback cb = new CtsReaderCallback();
         try {
-            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            InstrumentationRegistry.getInstrumentation()
                     .getUiAutomation().adoptShellPermissionIdentity(PERFORM_GESTURE_EXCHANGE);
-            nfcAdapter.registerGestureExchangeReaderCallback(
-                    Executors.newSingleThreadExecutor(), cb);
-
+            try {
+                nfcAdapter.registerGestureExchangeReaderCallback(
+                        Executors.newSingleThreadExecutor(), cb);
+            } finally {
+                nfcAdapter.unregisterGestureExchangeReaderCallback(cb);
+            }
         } finally {
-            nfcAdapter.unregisterGestureExchangeReaderCallback(cb);
+            InstrumentationRegistry.getInstrumentation()
+                    .getUiAutomation().dropShellPermissionIdentity();
         }
     }
 
@@ -1294,10 +1325,10 @@ public class NfcAdapterTest {
         }
     }
 
-    private class NfcOemExtensionCallback implements NfcOemExtension.Callback {
+    private class BaseNfcOemExtensionCallback implements NfcOemExtension.Callback {
         private final CountDownLatch mTagDetectedCountDownLatch;
 
-        NfcOemExtensionCallback(CountDownLatch countDownLatch) {
+        BaseNfcOemExtensionCallback(CountDownLatch countDownLatch) {
             mTagDetectedCountDownLatch = countDownLatch;
         }
 
@@ -1445,6 +1476,67 @@ public class NfcAdapterTest {
         }
     }
 
+    private class NfcOemExtensionCallback extends BaseNfcOemExtensionCallback {
+        public Intent mLaunchIntentTechList = null;
+        public final CountDownLatch mLaunchTechListLatch = new CountDownLatch(1);
+        public Intent mLaunchIntentWifi = null;
+        public final CountDownLatch mLaunchWifiLatch = new CountDownLatch(1);
+        public Intent mLaunchIntentConnect = null;
+        public final CountDownLatch mLaunchConnectLatch = new CountDownLatch(1);
+        public byte[] mSelectedAid = null;
+        public String mSelectedEeNameAid = null;
+        public final CountDownLatch mEeAidSelectedLatch = new CountDownLatch(1);
+        public int mSelectedProtocol = -1;
+        public String mSelectedEeNameProtocol = null;
+        public final CountDownLatch mEeProtocolSelectedLatch = new CountDownLatch(1);
+        public int mSelectedTech = -1;
+        public String mSelectedEeNameTech = null;
+        public final CountDownLatch mEeTechSelectedLatch = new CountDownLatch(1);
+
+        NfcOemExtensionCallback(CountDownLatch countDownLatch) {
+            super(countDownLatch);
+        }
+
+        @Override
+        public void onEeAidSelected(@NonNull byte[] aid, @NonNull String eeName) {
+            mSelectedAid = aid;
+            mSelectedEeNameAid = eeName;
+            mEeAidSelectedLatch.countDown();
+        }
+
+        @Override
+        public void onEeProtocolSelected(int protocol, @NonNull String eeName) {
+            mSelectedProtocol = protocol;
+            mSelectedEeNameProtocol = eeName;
+            mEeProtocolSelectedLatch.countDown();
+        }
+
+        @Override
+        public void onEeTechSelected(int tech, @NonNull String eeName) {
+            mSelectedTech = tech;
+            mSelectedEeNameTech = eeName;
+            mEeTechSelectedLatch.countDown();
+        }
+
+        @Override
+        public void onLaunchTechListChooserActivity(@NonNull Intent intent) {
+            mLaunchIntentTechList = intent;
+            mLaunchTechListLatch.countDown();
+        }
+
+        @Override
+        public void onLaunchConfirmConnectToWifiNetworkActivity(@NonNull Intent intent) {
+            mLaunchIntentWifi = intent;
+            mLaunchWifiLatch.countDown();
+        }
+
+        @Override
+        public void onLaunchConfirmConnectActivity(@NonNull Intent intent) {
+            mLaunchIntentConnect = intent;
+            mLaunchConnectLatch.countDown();
+        }
+    }
+
     private class MockResultReceiver extends ResultReceiver {
 
         int mResultCode;
@@ -1585,7 +1677,6 @@ public class NfcAdapterTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_NFC_CHECK_TAG_INTENT_PREFERENCE)
     public void testSetTagIntentAppPreference() throws NoSuchFieldException, RemoteException {
         assumeTrue(mContext.getPackageManager().hasSystemFeature(PackageManager.FEATURE_NFC));
         NfcAdapter adapter = getDefaultAdapter();
@@ -1622,5 +1713,176 @@ public class NfcAdapterTest {
 
         adapter.registerWlcStateListener(Executors.newSingleThreadExecutor(), listener);
         adapter.unregisterWlcStateListener(listener);
+    }
+
+    @Test
+    public void testOverridePendingIntentBAL_notBlocked() throws Exception {
+        assumeTrue(mContext.getPackageManager().hasSystemFeature(PackageManager.FEATURE_NFC));
+        assumeTrue(!Flags.enableNfcMainline()
+                || Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.CINNAMON_BUN_1);
+        NfcAdapter adapter = getDefaultAdapter();
+        Activity activity = createAndResumeActivity();
+
+        Instrumentation.ActivityMonitor monitor = new Instrumentation.ActivityMonitor(
+                NfcFCardEmulationActivity.class.getName(), null, false);
+        InstrumentationRegistry.getInstrumentation().addMonitor(monitor);
+
+        Intent intent = new Intent(ApplicationProvider.getApplicationContext(),
+                NfcFCardEmulationActivity.class);
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent pendingIntent = PendingIntent.getActivityAsUser(
+                ApplicationProvider.getApplicationContext(), 0, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE,
+                null, UserHandle.of(mContext.getUser().getIdentifier()));
+
+        adapter.enableForegroundDispatch(activity, pendingIntent, null, null);
+
+        InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                .adoptShellPermissionIdentity(android.Manifest.permission.WRITE_SECURE_SETTINGS);
+        try {
+            Tag tag = new Tag(new byte[]{0x00}, new int[]{TagTechnology.NFC_A},
+                    new Bundle[]{new Bundle()}, MOCK_NATIVE_HANDLE, 0L, null);
+
+            adapter.dispatch(tag);
+
+            Activity launchedActivity = monitor.waitForActivityWithTimeout(5000);
+            assertNotNull("Activity was not launched, BAL might have been blocked",
+                    launchedActivity);
+            launchedActivity.finish();
+        } finally {
+            InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                    .dropShellPermissionIdentity();
+            adapter.disableForegroundDispatch(activity);
+            activity.finish();
+        }
+    }
+
+    @Test
+    @RequiresFlagsEnabled(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q4_UPDATES)
+    public void testGetTechExtras() {
+        Bundle extras = new Bundle();
+        extras.putString(IsoDep.EXTRA_HI_LAYER_RESP, "value");
+        Tag tag = Tag.createMockTag(new byte[]{0x00}, new int[]{TagTechnology.ISO_DEP},
+                new Bundle[]{extras}, 0L);
+        Bundle retrievedExtras = tag.getTechExtras(IsoDep.class.getName());
+        assertNotNull(retrievedExtras);
+        assertEquals("value", retrievedExtras.getString(IsoDep.EXTRA_HI_LAYER_RESP));
+
+        Bundle nonPresentExtras = tag.getTechExtras(NfcA.class.getName());
+        assertNotNull(nonPresentExtras);
+        assertTrue(nonPresentExtras.isEmpty());
+    }
+
+    @Test
+    @RequiresFlagsEnabled(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_27Q2_UPDATES)
+    public void testSetRetailDemoModeEnabled() {
+        NfcAdapter nfcAdapter = getDefaultAdapter();
+        assertNotNull(nfcAdapter);
+        NfcOemExtension nfcOemExtension = nfcAdapter.getNfcOemExtension();
+        assertNotNull(nfcOemExtension);
+
+        try {
+            InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                    .adoptShellPermissionIdentity(
+                            android.Manifest.permission.WRITE_SECURE_SETTINGS);
+            nfcOemExtension.setRetailDemoModeEnabled(true);
+            assertTrue(nfcOemExtension.isRetailDemoModeEnabled());
+
+            nfcOemExtension.setRetailDemoModeEnabled(false);
+            assertFalse(nfcOemExtension.isRetailDemoModeEnabled());
+        } finally {
+            InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                    .dropShellPermissionIdentity();
+        }
+    }
+
+    @Test
+    @RequiresFlagsEnabled(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_27Q2_UPDATES)
+    public void testSetReaderModeOverwriteBlocked() {
+        NfcAdapter nfcAdapter = getDefaultAdapter();
+        assertNotNull(nfcAdapter);
+        NfcOemExtension nfcOemExtension = nfcAdapter.getNfcOemExtension();
+        assertNotNull(nfcOemExtension);
+
+        try {
+            InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                    .adoptShellPermissionIdentity(
+                            android.Manifest.permission.WRITE_SECURE_SETTINGS);
+            nfcOemExtension.setReaderModeOverwriteBlocked(true);
+            assertTrue(nfcOemExtension.isReaderModeOverwriteBlocked());
+
+            nfcOemExtension.setReaderModeOverwriteBlocked(false);
+            assertFalse(nfcOemExtension.isReaderModeOverwriteBlocked());
+        } finally {
+            InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                    .dropShellPermissionIdentity();
+        }
+    }
+
+    @Test
+    @RequiresFlagsEnabled(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_27Q2_UPDATES)
+    public void testIsReaderModeAllowed() {
+        NfcAdapter nfcAdapter = getDefaultAdapter();
+        assertNotNull(nfcAdapter);
+        NfcOemExtension nfcOemExtension = nfcAdapter.getNfcOemExtension();
+        assertNotNull(nfcOemExtension);
+
+        assertTrue(nfcAdapter.isReaderModeAllowed());
+
+        try {
+            InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                    .adoptShellPermissionIdentity(
+                            android.Manifest.permission.WRITE_SECURE_SETTINGS);
+            nfcOemExtension.setReaderModeOverwriteBlocked(true);
+            assertTrue(nfcOemExtension.isReaderModeOverwriteBlocked());
+
+            nfcAdapter.setReaderModePollingEnabled(false);
+            assertFalse(nfcAdapter.isReaderModeAllowed());
+
+            nfcAdapter.setReaderModePollingEnabled(true);
+            assertTrue(nfcAdapter.isReaderModeAllowed());
+
+            nfcOemExtension.setReaderModeOverwriteBlocked(false);
+            assertTrue(nfcAdapter.isReaderModeAllowed());
+        } finally {
+            InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                    .dropShellPermissionIdentity();
+        }
+    }
+
+    @Test
+    @RequiresFlagsEnabled(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_27Q2_UPDATES)
+    public void testSetReaderModeOverwriteBlocked_combiningWithPublicApis() {
+        NfcAdapter nfcAdapter = getDefaultAdapter();
+        assertNotNull(nfcAdapter);
+        NfcOemExtension nfcOemExtension = nfcAdapter.getNfcOemExtension();
+        assertNotNull(nfcOemExtension);
+
+        try {
+            InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                    .adoptShellPermissionIdentity(
+                            android.Manifest.permission.WRITE_SECURE_SETTINGS);
+            nfcOemExtension.setReaderModeOverwriteBlocked(true);
+            assertTrue(nfcOemExtension.isReaderModeOverwriteBlocked());
+
+            // Disable polling via reader mode polling API
+            nfcAdapter.setReaderModePollingEnabled(false);
+
+            // Trigger discovery technology and reset
+            nfcAdapter.setDiscoveryTechnology(null,
+                    NfcAdapter.FLAG_READER_KEEP,
+                    NfcAdapter.FLAG_LISTEN_NFC_PASSIVE_B
+                            | NfcAdapter.FLAG_SET_DEFAULT_TECH);
+            nfcAdapter.resetDiscoveryTechnology(null);
+
+            // Re-enable polling
+            nfcAdapter.setReaderModePollingEnabled(true);
+
+            nfcOemExtension.setReaderModeOverwriteBlocked(false);
+            assertFalse(nfcOemExtension.isReaderModeOverwriteBlocked());
+        } finally {
+            InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                    .dropShellPermissionIdentity();
+        }
     }
 }

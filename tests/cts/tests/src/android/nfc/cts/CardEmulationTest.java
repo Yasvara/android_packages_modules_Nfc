@@ -51,7 +51,6 @@ import android.os.PowerManager;
 import android.os.RemoteException;
 import android.os.SystemProperties;
 import android.os.UserManager;
-import android.platform.test.annotations.RequiresFlagsDisabled;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
@@ -324,30 +323,6 @@ public class CardEmulationTest {
     }
 
     @Test
-    @RequiresFlagsDisabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
-    public void testTypeAPollingLoopToDefault() {
-        assumeVsrApiGreaterThanUdc();
-        ComponentName originalDefault = null;
-        mAdapter.notifyHceDeactivated();
-        try {
-            originalDefault = setDefaultPaymentService(CustomHostApduService.class);
-            ArrayList<PollingFrame> frames = new ArrayList<PollingFrame>(6);
-            frames.add(createFrame(PollingFrame.POLLING_LOOP_TYPE_ON));
-            frames.add(createFrame(PollingFrame.POLLING_LOOP_TYPE_A));
-            frames.add(createFrame(PollingFrame.POLLING_LOOP_TYPE_OFF));
-            frames.add(createFrame(PollingFrame.POLLING_LOOP_TYPE_ON));
-            frames.add(createFrame(PollingFrame.POLLING_LOOP_TYPE_A));
-            frames.add(createFrame(PollingFrame.POLLING_LOOP_TYPE_OFF));
-            ensurePreferredService(CustomHostApduService.class);
-            notifyPollingLoopAndWait(new ArrayList<PollingFrame>(frames),
-                    CustomHostApduService.class.getName());
-        } finally {
-            setDefaultPaymentService(originalDefault);
-            mAdapter.notifyHceDeactivated();
-        }
-    }
-
-    @Test
     @RequiresFlagsEnabled({android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED})
     public void testTypeAPollingLoopToWalletHolder() {
         assumeVsrApiGreaterThanUdc();
@@ -586,6 +561,7 @@ public class CardEmulationTest {
             synchronized (this) {
                 mEvents.add(new EventLogEntry(mContext.getPackageName(), AID_CONFLICT_OCCURRED,
                         aid));
+                countDownSpecificEvent(AID_CONFLICT_OCCURRED);
                 if (mLatch != null) {
                     mLatch.countDown();
                 }
@@ -596,6 +572,7 @@ public class CardEmulationTest {
         public void onAidNotRouted(@NonNull String aid) {
             synchronized (this) {
                 mEvents.add(new EventLogEntry(mContext.getPackageName(), AID_NOT_ROUTED, aid));
+                countDownSpecificEvent(AID_NOT_ROUTED);
                 if (mLatch != null) {
                     mLatch.countDown();
                 }
@@ -606,6 +583,7 @@ public class CardEmulationTest {
         public void onNfcStateChanged(int state) {
             synchronized (this) {
                 mEvents.add(new EventLogEntry(mContext.getPackageName(), NFC_STATE_CHANGED, state));
+                countDownSpecificEvent(NFC_STATE_CHANGED);
                 if (mLatch != null) {
                     mLatch.countDown();
                 }
@@ -618,6 +596,7 @@ public class CardEmulationTest {
                 mEvents.add(
                         new EventLogEntry(
                                 mContext.getPackageName(), REMOTE_FIELD_CHANGED, isDetected));
+                countDownSpecificEvent(REMOTE_FIELD_CHANGED);
                 if (mLatch != null) {
                     mLatch.countDown();
                 }
@@ -630,6 +609,7 @@ public class CardEmulationTest {
                 mEvents.add(
                         new EventLogEntry(
                                 mContext.getPackageName(), INTERNAL_ERROR_REPORTED, errorType));
+                countDownSpecificEvent(INTERNAL_ERROR_REPORTED);
                 if (mLatch != null) {
                     mLatch.countDown();
                 }
@@ -881,7 +861,9 @@ public class CardEmulationTest {
 
             eventPollLoopReceiver.waitForEvents();
             assertFalse(adapter.isEnabled());
-            EventPollLoopReceiver.EventLogEntry event = eventPollLoopReceiver.mEvents.getLast();
+            EventPollLoopReceiver.EventLogEntry event =
+                    eventPollLoopReceiver.mSpecificEvents[EventPollLoopReceiver.NFC_STATE_CHANGED]
+                            .getLast();
             assertEquals(EventPollLoopReceiver.NFC_STATE_CHANGED, event.mEventType);
             assertEquals(NfcAdapter.STATE_OFF, event.mState);
 
@@ -895,7 +877,8 @@ public class CardEmulationTest {
 
             eventPollLoopReceiver.waitForEvents();
             assertTrue(adapter.isEnabled());
-            event = eventPollLoopReceiver.mEvents.getLast();
+            event = eventPollLoopReceiver.mSpecificEvents[EventPollLoopReceiver.NFC_STATE_CHANGED]
+                    .getLast();
             assertEquals(EventPollLoopReceiver.NFC_STATE_CHANGED, event.mEventType);
             assertEquals(NfcAdapter.STATE_ON, event.mState);
         } finally {
@@ -1255,32 +1238,6 @@ public class CardEmulationTest {
     }
 
     @Test
-    @RequiresFlagsDisabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
-    public void testTypeABNoOffPollingLoopToDefault() {
-        assumeVsrApiGreaterThanUdc();
-        ComponentName originalDefault = null;
-        NfcAdapter adapter = NfcAdapter.getDefaultAdapter(mContext);
-        adapter.notifyHceDeactivated();
-        try {
-            originalDefault = setDefaultPaymentService(CustomHostApduService.class);
-            ArrayList<PollingFrame> frames = new ArrayList<PollingFrame>(7);
-            frames.add(createFrame(PollingFrame.POLLING_LOOP_TYPE_ON));
-            frames.add(createFrame(PollingFrame.POLLING_LOOP_TYPE_A));
-            frames.add(createFrame(PollingFrame.POLLING_LOOP_TYPE_B));
-            frames.add(createFrame(PollingFrame.POLLING_LOOP_TYPE_A));
-            frames.add(createFrame(PollingFrame.POLLING_LOOP_TYPE_B));
-            frames.add(createFrame(PollingFrame.POLLING_LOOP_TYPE_A));
-            frames.add(createFrame(PollingFrame.POLLING_LOOP_TYPE_B));
-            ensurePreferredService(CustomHostApduService.class);
-            notifyPollingLoopAndWait(new ArrayList<PollingFrame>(frames),
-                    CustomHostApduService.class.getName());
-        } finally {
-            setDefaultPaymentService(originalDefault);
-            adapter.notifyHceDeactivated();
-        }
-    }
-
-    @Test
     @RequiresFlagsEnabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
     public void testTypeAPollingLoopToForegroundWithWalletHolder() {
         assumeVsrApiGreaterThanUdc();
@@ -1511,46 +1468,6 @@ public class CardEmulationTest {
     }
 
     @Test
-    @RequiresFlagsDisabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
-    public void testThreeWayConflictPollingLoopToForegroundDynamic() {
-        assumeVsrApiGreaterThanUdc();
-        ComponentName originalDefault = null;
-        NfcAdapter adapter = NfcAdapter.getDefaultAdapter(mContext);
-        adapter.notifyHceDeactivated();
-        Activity activity = createAndResumeActivity();
-        CardEmulation cardEmulation = CardEmulation.getInstance(adapter);
-        try {
-            originalDefault = setDefaultPaymentService(CustomHostApduService.class);
-            ComponentName ctsMyServiceName = new ComponentName(mContext,
-                    CtsMyHostApduService.class);
-            assertTrue(cardEmulation.setPreferredService(activity, ctsMyServiceName));
-            ComponentName customServiceName = new ComponentName(mContext,
-                    CustomHostApduService.class);
-            ComponentName backgroundServiceName = new ComponentName(mContext,
-                    BackgroundHostApduService.class);
-            String testName = new Object() {
-            }.getClass().getEnclosingMethod().getName();
-            String annotationStringHex = HexFormat.of().toHexDigits(testName.hashCode());
-            assertTrue(cardEmulation.registerPollingLoopFilterForService(customServiceName,
-                    annotationStringHex, false));
-            assertTrue(cardEmulation.registerPollingLoopFilterForService(
-                    backgroundServiceName, annotationStringHex, false));
-            assertTrue(cardEmulation.registerPollingLoopFilterForService(ctsMyServiceName,
-                    annotationStringHex, false));
-            ArrayList<PollingFrame> frames = new ArrayList<PollingFrame>(1);
-            frames.add(createFrameWithData(PollingFrame.POLLING_LOOP_TYPE_UNKNOWN,
-                    HexFormat.of().parseHex(annotationStringHex)));
-            ensurePreferredService(CtsMyHostApduService.class);
-            notifyPollingLoopAndWait(frames, CtsMyHostApduService.class.getName());
-        } finally {
-            assertTrue(cardEmulation.unsetPreferredService(activity));
-            activity.finish();
-            setDefaultPaymentService(originalDefault);
-            adapter.notifyHceDeactivated();
-        }
-    }
-
-    @Test
     public void testBackgroundForegroundConflictPollingLoopToForegroundDynamic() {
         assumeVsrApiGreaterThanUdc();
         NfcAdapter adapter = NfcAdapter.getDefaultAdapter(mContext);
@@ -1585,43 +1502,6 @@ public class CardEmulationTest {
     }
 
     @Test
-    @RequiresFlagsDisabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
-    public void testBackgroundPaymentConflictPollingLoopToPaymentDynamic() {
-        assumeVsrApiGreaterThanUdc();
-        NfcAdapter adapter = NfcAdapter.getDefaultAdapter(mContext);
-        adapter.notifyHceDeactivated();
-        ComponentName originalDefault = null;
-        try {
-            ComponentName customServiceName = new ComponentName(mContext,
-                    CustomHostApduService.class);
-            originalDefault = setDefaultPaymentService(customServiceName);
-            CardEmulation cardEmulation = CardEmulation.getInstance(adapter);
-
-            assertTrue(cardEmulation.isDefaultServiceForCategory(customServiceName,
-                    CardEmulation.CATEGORY_PAYMENT));
-            ComponentName backgroundServiceName = new ComponentName(mContext,
-                    BackgroundHostApduService.class);
-            String testName = new Object() {
-            }.getClass().getEnclosingMethod().getName();
-            String annotationStringHex = HexFormat.of().toHexDigits(testName.hashCode());
-            assertTrue(cardEmulation.registerPollingLoopFilterForService(customServiceName,
-                    annotationStringHex, false));
-            assertTrue(cardEmulation.registerPollingLoopFilterForService(
-                    backgroundServiceName, annotationStringHex, false));
-            ArrayList<PollingFrame> frames = new ArrayList<PollingFrame>(1);
-            frames.add(createFrameWithData(PollingFrame.POLLING_LOOP_TYPE_UNKNOWN,
-                    HexFormat.of().parseHex(annotationStringHex)));
-            ensurePreferredService(CustomHostApduService.class);
-            notifyPollingLoopAndWait(frames, CustomHostApduService.class.getName());
-            assertTrue(cardEmulation.removePollingLoopFilterForService(customServiceName,
-                    annotationStringHex));
-        } finally {
-            setDefaultPaymentService(originalDefault);
-            adapter.notifyHceDeactivated();
-        }
-    }
-
-    @Test
     public void testCustomPollingLoopToCustom() {
         assumeVsrApiGreaterThanUdc();
         NfcAdapter adapter = NfcAdapter.getDefaultAdapter(mContext);
@@ -1634,35 +1514,6 @@ public class CardEmulationTest {
                 HexFormat.of().parseHex(annotationStringHex)));
         notifyPollingLoopAndWait(frames, CustomHostApduService.class.getName());
         adapter.notifyHceDeactivated();
-    }
-
-    @Test
-    @RequiresFlagsDisabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
-    public void testThreeWayConflictPollingLoopToForeground() {
-        assumeVsrApiGreaterThanUdc();
-        ComponentName originalDefault = null;
-        NfcAdapter adapter = NfcAdapter.getDefaultAdapter(mContext);
-        adapter.notifyHceDeactivated();
-        Activity activity = createAndResumeActivity();
-        CardEmulation cardEmulation = CardEmulation.getInstance(adapter);
-        try {
-            originalDefault = setDefaultPaymentService(CustomHostApduService.class);
-            assertTrue(cardEmulation.setPreferredService(activity,
-                    new ComponentName(mContext, CtsMyHostApduService.class)));
-            String testName = new Object() {
-            }.getClass().getEnclosingMethod().getName();
-            String annotationStringHex = HexFormat.of().toHexDigits(testName.hashCode());
-            ArrayList<PollingFrame> frames = new ArrayList<PollingFrame>(1);
-            frames.add(createFrameWithData(PollingFrame.POLLING_LOOP_TYPE_UNKNOWN,
-                    HexFormat.of().parseHex(annotationStringHex)));
-            ensurePreferredService(CtsMyHostApduService.class);
-            notifyPollingLoopAndWait(frames, CtsMyHostApduService.class.getName());
-        } finally {
-            assertTrue(cardEmulation.unsetPreferredService(activity));
-            activity.finish();
-            setDefaultPaymentService(originalDefault);
-            adapter.notifyHceDeactivated();
-        }
     }
 
     @Test
@@ -1717,29 +1568,6 @@ public class CardEmulationTest {
     }
 
     @Test
-    @RequiresFlagsDisabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
-    public void testBackgroundPaymentConflictPollingLoopToPayment() {
-        assumeVsrApiGreaterThanUdc();
-        NfcAdapter adapter = NfcAdapter.getDefaultAdapter(mContext);
-        adapter.notifyHceDeactivated();
-        ComponentName originalDefault = null;
-        try {
-            originalDefault = setDefaultPaymentService(CustomHostApduService.class);
-            String testName = new Object() {
-            }.getClass().getEnclosingMethod().getName();
-            String annotationStringHex = HexFormat.of().toHexDigits(testName.hashCode());
-            ArrayList<PollingFrame> frames = new ArrayList<PollingFrame>(1);
-            frames.add(createFrameWithData(PollingFrame.POLLING_LOOP_TYPE_UNKNOWN,
-                    HexFormat.of().parseHex(annotationStringHex)));
-            ensurePreferredService(CustomHostApduService.class);
-            notifyPollingLoopAndWait(frames, CustomHostApduService.class.getName());
-        } finally {
-            setDefaultPaymentService(originalDefault);
-            adapter.notifyHceDeactivated();
-        }
-    }
-
-    @Test
     @RequiresFlagsEnabled({Flags.FLAG_NFC_OBSERVE_MODE,
             android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED})
     public void testBackgroundWalletConflictPollingLoopToWallet_walletRoleEnabled() {
@@ -1761,47 +1589,7 @@ public class CardEmulationTest {
     }
 
     @Test
-    @RequiresFlagsEnabled({com.android.nfc.flags.Flags.FLAG_AUTO_DISABLE_OBSERVE_MODE,
-                           Flags.FLAG_NFC_OBSERVE_MODE,
-                           android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED})
-    @RequiresFlagsDisabled({
-            com.android.nfc.module.nonexported.flags.Flags.FLAG_REVERT_AUTO_DISABLE_OBSERVE_MODE})
-    public void testAutoDisableObserveMode() throws Exception {
-        assumeTrue(getVendorApiLevel() > 202404);
-        assumeVsrApiGreaterThanUdc();
-        runWithRole(mContext, CTS_PACKAGE_NAME, () -> {
-            NfcAdapter adapter = NfcAdapter.getDefaultAdapter(mContext);
-            assertTrue(NfcUtils.enableNfc(adapter, mContext));
-            assumeObserveModeSupported(adapter);
-            adapter.notifyHceDeactivated();
-            String testName = new Object() {
-            }.getClass().getEnclosingMethod().getName();
-            String annotationStringHex = HexFormat.of().toHexDigits(testName.hashCode());
-            ArrayList<PollingFrame> frames = new ArrayList<PollingFrame>(1);
-            frames.add(createFrameWithData(PollingFrame.POLLING_LOOP_TYPE_UNKNOWN,
-                    HexFormat.of().parseHex(annotationStringHex)));
-            final CardEmulation cardEmulation = CardEmulation.getInstance(adapter);
-            try {
-                ensurePreferredService(CtsMyHostApduService.class);
-                assertTrue(adapter.setObserveModeEnabled(true));
-                assertTrue(adapter.isObserveModeEnabled());
-                List<PollingFrame> receivedFrames =
-                        notifyPollingLoopAndWait(frames, CtsMyHostApduService.class.getName());
-                assertFalse(receivedFrames.get(0).getTriggeredAutoTransact());
-                PollingCheck.check("Observe mode not disabled", 4000,
-                        () -> !adapter.isObserveModeEnabled());
-                adapter.notifyHceDeactivated();
-            } catch (Exception ex) {
-                throw new RuntimeException(ex);
-            } finally {
-                adapter.setObserveModeEnabled(false);
-            }
-        });
-    }
-
-    @Test
-    @RequiresFlagsEnabled({com.android.nfc.flags.Flags.FLAG_AUTO_DISABLE_OBSERVE_MODE,
-                           Flags.FLAG_NFC_OBSERVE_MODE})
+    @RequiresFlagsEnabled({Flags.FLAG_NFC_OBSERVE_MODE})
     public void testDontAutoDisableObserveModeInForeground() throws Exception {
         assumeTrue(getVendorApiLevel() > 202404);
         assumeVsrApiGreaterThanUdc();
@@ -1837,8 +1625,7 @@ public class CardEmulationTest {
     }
 
     @Test
-    @RequiresFlagsEnabled({com.android.nfc.flags.Flags.FLAG_AUTO_DISABLE_OBSERVE_MODE,
-                           Flags.FLAG_NFC_OBSERVE_MODE})
+    @RequiresFlagsEnabled({Flags.FLAG_NFC_OBSERVE_MODE})
     public void testDontAutoDisableObserveModeInForegroundTwoServices() throws Exception {
         assumeTrue(getVendorApiLevel() > 202404);
         assumeVsrApiGreaterThanUdc();
@@ -1867,13 +1654,49 @@ public class CardEmulationTest {
             ensurePreferredService(CtsMyHostApduService.class);
             assertTrue(adapter.setObserveModeEnabled(true));
             assertTrue(adapter.isObserveModeEnabled());
-            List<PollingFrame> receivedFrames =
-                    notifyPollingLoopAndWait(frames1,
-                            WalletRoleTestUtils.getWalletRoleHolderService().getClassName());
-            assertFalse(receivedFrames.get(0).getTriggeredAutoTransact());
-            receivedFrames =
-                    notifyPollingLoopAndWait(frames2, CtsMyHostApduService.class.getName());
-            assertFalse(receivedFrames.get(0).getTriggeredAutoTransact());
+            // One of the three foreground services will receive the first polling frame
+            // resolvePollingLoopFilterConflict is not guaranteed to return the same service
+            // depending on the order of the list.
+            PollLoopReceiver pollLoopReceiver1 = new PollLoopReceiver(frames1, null);
+            PollLoopReceiver pollLoopReceiver2 = new PollLoopReceiver(
+                    frames2, CtsMyHostApduService.class.getName());
+            sWalletRolePollLoopReceiver = pollLoopReceiver1;
+            sCurrentPollLoopReceiver = pollLoopReceiver1;
+            for (PollingFrame frame : frames1) {
+                adapter.notifyPollingLoop(frame);
+            }
+            synchronized (pollLoopReceiver1) {
+                try {
+                    pollLoopReceiver1.wait(5000);
+                } catch (InterruptedException ie) {
+                    assertNull(ie);
+                }
+            }
+            String receivedService1 = pollLoopReceiver1.mReceivedServiceName;
+            List<String> allowedServices1 = List.of(
+                    WalletRoleTestUtils.getWalletRoleHolderService().getClassName(),
+                    CtsMyHostApduService.class.getName(),
+                    WalletRoleTestUtils.getNonPaymentService().getClassName()
+            );
+            assertTrue("Unexpected service received for frames1: " + receivedService1,
+                    allowedServices1.contains(receivedService1));
+
+            sCurrentPollLoopReceiver = pollLoopReceiver2;
+            sWalletRolePollLoopReceiver = null;
+            for (PollingFrame frame : frames2) {
+                adapter.notifyPollingLoop(frame);
+            }
+            synchronized (pollLoopReceiver2) {
+                try {
+                    pollLoopReceiver2.wait(5000);
+                } catch (InterruptedException ie) {
+                    assertNull(ie);
+                }
+            }
+            pollLoopReceiver1.test();
+            pollLoopReceiver2.test();
+            assertFalse(pollLoopReceiver1.mReceivedFrames.get(0).getTriggeredAutoTransact());
+            assertFalse(pollLoopReceiver2.mReceivedFrames.get(0).getTriggeredAutoTransact());
             Thread.currentThread().sleep(5000);
             assertTrue(adapter.isObserveModeEnabled());
             assertTrue(cardEmulation.removePollingLoopFilterForService(ctsComponentName,
@@ -2112,7 +1935,6 @@ public class CardEmulationTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(com.android.nfc.module.flags.Flags.FLAG_GET_POLLING_LOOP_FILTERS)
     public void testGetPollingLoopFilters() throws NoSuchFieldException {
         NfcAdapter adapter = NfcAdapter.getDefaultAdapter(mContext);
         CardEmulation cardEmulation = CardEmulation.getInstance(adapter);
@@ -2129,7 +1951,6 @@ public class CardEmulationTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(com.android.nfc.module.flags.Flags.FLAG_GET_POLLING_LOOP_FILTERS)
     public void testGetPollingLoopPatternFilters() throws NoSuchFieldException {
         NfcAdapter adapter = NfcAdapter.getDefaultAdapter(mContext);
         CardEmulation cardEmulation = CardEmulation.getInstance(adapter);
@@ -2422,43 +2243,6 @@ public class CardEmulationTest {
     }
 
     @RequiresFlagsEnabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
-    @RequiresFlagsDisabled(android.nfc.Flags.FLAG_NFC_ASSOCIATED_ROLE_SERVICES)
-    @Test
-    public void testAidResolutionWithRoleHolder_noAssociatedService()
-            throws NoSuchFieldException {
-        runWithRole(mContext, WalletRoleTestUtils.WALLET_HOLDER_PACKAGE_NAME, ()-> {
-            /*
-             * Aid Mapping:
-             * Wallet Holder App: Service 1:     PAYMENT_AID_1, PAYMENT_AID_2
-             * Wallet Holder App: Service 2:     PAYMENT_AID_1, PAYMENT_AID_2
-             * Foreground App :   Associated Service:  PAYMENT_AID_3
-             *
-             * Scenario:
-             * Wallet Role Holder is WalletRoleHolderApp
-             * Associated app: ForegroundApp
-             *
-             * Expected Outcome:
-             * Associated Service should NOT be the default service for the PAYMENT_AID_3, since
-             * it's registered in the payment category, it is not in the foreground, and it is
-             * not the role holder.
-             *
-             * The Wallet Holder app should still be default for PAYMENT_AID_1 and
-             * PAYMENT_AID_2.
-             **/
-            CardEmulation instance = CardEmulation.getInstance(mAdapter);
-            assertTrue(instance.isDefaultServiceForAid(
-                    WalletRoleTestUtils.getWalletRoleHolderService(),
-                    WalletRoleTestUtils.PAYMENT_AID_1));
-            assertTrue(instance.isDefaultServiceForAid(
-                    WalletRoleTestUtils.getWalletRoleHolderService(),
-                    WalletRoleTestUtils.PAYMENT_AID_2));
-            assertFalse(instance.isDefaultServiceForAid(
-                    WalletRoleTestUtils.getAssociatedService(),
-                    WalletRoleTestUtils.PAYMENT_AID_3));
-        });
-    }
-
-    @RequiresFlagsEnabled(android.permission.flags.Flags.FLAG_WALLET_ROLE_ENABLED)
     @Test
     public void testAidResolutionWithRoleHolder() throws NoSuchFieldException {
         CardEmulation instance = CardEmulation.getInstance(mAdapter);
@@ -2654,7 +2438,6 @@ public class CardEmulationTest {
         instance.recoverRoutingTable(activity);
     }
 
-    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_CARD_EMULATION_EUICC)
     @Test
     public void testIsEuiccSupported() {
         NfcAdapter adapter = NfcAdapter.getDefaultAdapter(mContext);
@@ -2663,7 +2446,6 @@ public class CardEmulationTest {
         instance.isEuiccSupported();
     }
 
-    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_CARD_EMULATION_EUICC)
     @Test
     public void testGetSetDefaultNfcSubscriptionId() {
         assumeTrue(supportsTelephonySubscription());
@@ -2675,7 +2457,6 @@ public class CardEmulationTest {
         assertEquals(SUBSCRIPTION_ID_UICC, instance.getDefaultNfcSubscriptionId());
     }
 
-    @RequiresFlagsEnabled(Flags.FLAG_NFC_APDU_SERVICE_INFO_CONSTRUCTOR)
     @Test
     public void testApduServiceInfoConstructor() {
         ResolveInfo ndefNfceeAppInfo = new ResolveInfo();

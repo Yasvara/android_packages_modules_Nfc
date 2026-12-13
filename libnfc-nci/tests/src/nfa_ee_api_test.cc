@@ -24,10 +24,14 @@
 #include "nfa_hci_int.h"
 
 class NfaEeApiTest : public ::testing::Test {
-  void SetUp() override { gki_utils = new MockGkiUtils(); }
+  void SetUp() override {
+    memset(&nfa_ee_cb, 0, sizeof(nfa_ee_cb));
+    gki_utils = new MockGkiUtils();
+  }
   void TearDown() override {
     delete gki_utils;
     gki_utils = nullptr;
+    memset(&nfa_ee_cb, 0, sizeof(nfa_ee_cb));
   }
 };
 
@@ -110,6 +114,34 @@ TEST_F(NfaEeApiTest, NFA_EeRegisterNormal) {
 
   free(p_msg);
   EXPECT_EQ(status, NFA_STATUS_OK);
+}
+
+TEST_F(NfaEeApiTest, NfaEeApiRegisterExcessiveActiveEcbs) {
+  memset(&nfa_ee_cb, 0, sizeof(nfa_ee_cb));
+  for (size_t i = 0; i < NFA_EE_NUM_ECBS; ++i) {
+    nfa_ee_cb.ecb[i].nfcee_id = i + 1;
+    nfa_ee_cb.ecb[i].ee_status = NFA_EE_STATUS_ACTIVE;
+  }
+  nfa_ee_cb.cur_ee = NFA_EE_NUM_ECBS;
+
+  // Function-local statics are initialized only once per process, so reset the
+  // value explicitly in case this test runs more than once in the same process.
+  static uint8_t reported_num_ee;
+  reported_num_ee = 0;
+  tNFA_EE_CBACK* mock_callback = [](tNFA_EE_EVT event,
+                                    tNFA_EE_CBACK_DATA* p_data) {
+    if (event == NFA_EE_DISCOVER_REQ_EVT && p_data) {
+      reported_num_ee = p_data->discover_req.num_ee;
+    }
+  };
+
+  tNFA_EE_MSG msg = {};
+  msg.ee_register.p_cback = mock_callback;
+  nfa_ee_api_register(&msg);
+
+  const size_t max_disc_info = sizeof(tNFA_EE_DISCOVER_REQ::ee_disc_info) /
+                               sizeof(tNFA_EE_DISCOVER_REQ::ee_disc_info[0]);
+  EXPECT_EQ(reported_num_ee, max_disc_info);
 }
 
 // Tests for NFA_EeDeregister
@@ -317,6 +349,7 @@ TEST_F(NfaEeApiTest, NFA_EeAddSystemCodeRoutingNotSupport) {
 TEST_F(NfaEeApiTest,
        NFA_EeAddSystemCodeRoutingRegisterDefaultSystemCodeToHost) {
   nfc_cb.nci_version = NCI_VERSION_2_0;
+  nfc_cb.isScbrSupported = true;
   tNFA_EE_API_ADD_SYSCODE* p_msg =
       (tNFA_EE_API_ADD_SYSCODE*)malloc(sizeof(tNFA_EE_API_ADD_SYSCODE));
 
@@ -506,5 +539,6 @@ TEST_F(NfaEeApiTest, NFA_EeClearRoutingTable) {
               getbuf(sizeof(tNFA_EE_API_CLEAR_ROUTING_TABLE)))
       .WillOnce(testing::Return(p_msg));
   tNFA_STATUS status = NFA_EeClearRoutingTable(true, true, true);
+  free(p_msg);
   EXPECT_EQ(status, NFA_STATUS_OK);
 }

@@ -16,6 +16,9 @@
 
 package android.nfc.tech;
 
+import android.annotation.FlaggedApi;
+import android.annotation.Hide;
+import android.annotation.SuppressLint;
 import android.nfc.Tag;
 import android.os.Bundle;
 import android.os.RemoteException;
@@ -32,7 +35,11 @@ public final class NfcBarcode extends BasicTagTechnology {
     public static final int TYPE_KOVIO = 1;
     public static final int TYPE_UNKNOWN = -1;
 
-    /** @hide */
+    /**
+     * Extra containing the barcode type.
+     */
+    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q4_UPDATES)
+    @SuppressLint("ActionValue")
     public static final String EXTRA_BARCODE_TYPE = "barcodetype";
 
     private int mType;
@@ -58,8 +65,8 @@ public final class NfcBarcode extends BasicTagTechnology {
 
     /**
      * Internal constructor, to be used by NfcAdapter
-     * @hide
      */
+    @Hide
     public NfcBarcode(Tag tag) throws RemoteException {
         super(tag, TagTechnology.NFC_BARCODE);
         Bundle extras = tag.getTechExtras(TagTechnology.NFC_BARCODE);

@@ -3,14 +3,17 @@ package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
-genrule {
-    name: "statslog-Nfc-java-gen",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module nfc --javaPackage com.android.nfc" +
-        " --javaClass NfcStatsLog",
-    out: ["com/android/nfc/NfcStatsLog.java"],
-    visibility: [
-        "//vendor:__subpackages__",
+java_stats_log_library {
+    name: "statslog-Nfc",
+    module_name: "nfc",
+    package_name: "com.android.nfc",
+    class_name: "NfcStatsLog",
+    sdk_version: "module_current",
+    libs: ["framework-statsd.stubs.module_lib"],
+    min_sdk_version: "36",
+    apex_available: [
+        "com.android.nfcservices",
+        "//apex_available:platform",
     ],
 }
 
@@ -55,6 +58,7 @@ java_defaults {
     flags_packages: [
         "com.android.nfc.flags-aconfig",
         "com.android.nfc.module.flags-aconfig",
+        "com.android.nfc.module.flags-aconfig-non-exported",
     ],
     privileged: true,
     optimize: {
@@ -63,12 +67,16 @@ java_defaults {
     },
     jarjar_rules: "jarjar-rules.txt",
     privapp_allowlist: ":privapp_allowlist_com.android.nfc.xml",
+    additional_manifests: [":Nfc-budget-manifest"],
 }
 
 // NCI Configuration used without NFC apex
 // This version compiles against platform.
 android_app {
     name: "NfcNci",
+    static_libs: [
+        "statslog-Nfc",
+    ],
     defaults: ["NfcNciDefaults"],
     certificate: "platform",
     sdk_version: "core_platform",
@@ -85,7 +93,10 @@ android_app {
         // if sdk_version="" this gets automatically included, but here we need to add manually.
         "framework-res",
     ],
-    jni_libs: ["libnfc_nci_jni"],
+    jni_libs: [
+        "libnfc_nci_jni",
+        "libnfc_rust_jni",
+    ],
     required: [
         // Provide a default libnfc-nci.conf in /system/etc for devices that
         // does not ship one in /product
@@ -93,9 +104,6 @@ android_app {
     ],
     lint: {
         baseline_filename: "lint-baseline-nfcnci.xml",
-        warning_checks: [
-            "FlaggedApi",
-        ],
     },
 }
 
@@ -103,6 +111,9 @@ android_app {
 // This version compiles against SDK API's.
 android_app {
     name: "NfcNciApex",
+    static_libs: [
+        "statslog-Nfc",
+    ],
     defaults: ["NfcNciDefaults"],
     min_sdk_version: "36",
     updatable: true,
@@ -151,11 +162,12 @@ filegroup {
         "src/**/*.java",
         "nci/**/*.java",
         ":framework-nfc-javastream-protos",
-        ":statslog-Nfc-java-gen",
     ],
     visibility: [
         "//packages/modules/Nfc/NfcNci/tests/unit",
         "//packages/modules/Nfc:__subpackages__",
+        // To help detect shell commands -> API calls in xTS tests.
+        "//cts/tools/shell-api-extractor",
     ],
 }
 

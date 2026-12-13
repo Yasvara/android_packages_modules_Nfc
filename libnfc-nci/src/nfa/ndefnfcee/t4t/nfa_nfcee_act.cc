@@ -82,7 +82,7 @@ void nfa_t4tnfcee_free_rx_buf(void) {
  *******************************************************************************/
 tNFA_STATUS nfa_t4tnfcee_exec_file_operation() {
   tNFA_STATUS status = NFA_STATUS_FAILED;
-  LOG(DEBUG) << StringPrintf("%s", __func__);
+  LOG(DEBUG) << __func__;
   status = RW_SetT4tNfceeInfo((tRW_CBACK*)nfa_t4tnfcee_handle_t4t_evt,
                               nfa_t4tnfcee_cb.connId);
   if (status != NFA_STATUS_OK) {
@@ -226,7 +226,8 @@ void nfa_t4tnfcee_handle_t4t_evt(tRW_EVENT event, tRW_DATA* p_rwData) {
       break;
     case RW_T4T_INTF_ERROR_EVT:
       LOG(DEBUG) << StringPrintf("%s: RW_T4T_INTF_ERROR_EVT", __func__);
-      nfa_t4tnfcee_handle_file_operations(p_rwData);
+      nfa_t4tnfcee_cb.status = NFC_STATUS_FAILED;
+      nfa_t4tnfcee_notify_rx_evt();
       break;
     default:
       LOG(DEBUG) << StringPrintf("%s: UNKNOWN EVENT", __func__);
@@ -245,7 +246,7 @@ void nfa_t4tnfcee_handle_t4t_evt(tRW_EVENT event, tRW_DATA* p_rwData) {
  **
  *******************************************************************************/
 void nfa_t4tnfcee_store_cc_info(NFC_HDR* p_data) {
-  LOG(DEBUG) << StringPrintf("%s", __func__);
+  LOG(DEBUG) << __func__;
 
   uint16_t keyFileId;
   string valueFileLength;

@@ -50,6 +50,7 @@ class RoutingManager {
   int registerT3tIdentifier(uint8_t* t3tId, uint8_t t3tIdLen);
   void deregisterT3tIdentifier(int handle);
   void onNfccShutdown();
+  void disableNfcee(uint8_t simType);
   static int registerJniFunctions(JNIEnv* e);
   bool setNfcSecure(bool enable);
   void updateRoutingTable();
@@ -140,6 +141,7 @@ class RoutingManager {
   bool mIsScbrSupported;
   uint16_t mDefaultSysCode;
   uint16_t mDefaultSysCodeRoute;
+  uint16_t mMaxPollingWaitTime;
   uint8_t mDefaultSysCodePowerstate;
   uint8_t mOffHostAidRoutingPowerState;
   uint8_t mHostListenTechMask;

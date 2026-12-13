@@ -27,6 +27,7 @@ import android.Manifest;
 import android.annotation.CallbackExecutor;
 import android.annotation.DurationMillisLong;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -36,6 +37,8 @@ import android.annotation.SystemApi;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.nfc.RoutingTableProtocolEntry.ProtocolValue;
+import android.nfc.RoutingTableTechnologyEntry.TechnologyValue;
 import android.nfc.cardemulation.ApduServiceInfo;
 import android.nfc.cardemulation.CardEmulation;
 import android.nfc.cardemulation.CardEmulation.ProtocolAndTechnologyRoute;
@@ -58,6 +61,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
@@ -74,8 +78,6 @@ import java.util.function.Supplier;
  * Used for OEM extension APIs.
  * This class holds all the APIs and callbacks defined for OEMs/vendors to extend the NFC stack
  * for their proprietary features.
- *
- * @hide
  */
 @SystemApi
 public final class NfcOemExtension {
@@ -100,15 +102,14 @@ public final class NfcOemExtension {
     /**
      * Broadcast Action: Sent on NFC stack initialization when NFC OEM extensions are enabled.
      * <p> OEM extension modules should use this intent to start their extension service </p>
-     * @hide
      */
+    @Hide
     public static final String ACTION_OEM_EXTENSION_INIT = "android.nfc.action.OEM_EXTENSION_INIT";
 
     /**
      * Mode Type for {@link #setControllerAlwaysOnMode(int)}.
      * Enables the controller in default mode when NFC is disabled (existing API behavior).
      * works same as {@link NfcAdapter#setControllerAlwaysOn(boolean)}.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_NFC_OEM_EXTENSION)
@@ -117,7 +118,6 @@ public final class NfcOemExtension {
     /**
      * Mode Type for {@link #setControllerAlwaysOnMode(int)}.
      * Enables the controller in transparent mode when NFC is disabled.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_NFC_OEM_EXTENSION)
@@ -126,7 +126,6 @@ public final class NfcOemExtension {
     /**
      * Mode Type for {@link #setControllerAlwaysOnMode(int)}.
      * Enables the controller and initializes and enables the EE subsystem when NFC is disabled.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_NFC_OEM_EXTENSION)
@@ -136,7 +135,6 @@ public final class NfcOemExtension {
      * Mode Type for {@link #setControllerAlwaysOnMode(int)}.
      * Disable the Controller Always On Mode.
      * works same as {@link NfcAdapter#setControllerAlwaysOn(boolean)}.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_NFC_OEM_EXTENSION)
@@ -144,9 +142,8 @@ public final class NfcOemExtension {
 
     /**
      * Possible controller modes for {@link #setControllerAlwaysOnMode(int)}.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(prefix = { "" }, value = {
         ENABLE_DEFAULT,
         ENABLE_TRANSPARENT,
@@ -181,15 +178,27 @@ public final class NfcOemExtension {
     public static final int NFCEE_TECH_F = 1 << 2;
 
     /**
-     * Nfc technology flags for {@link #getActiveNfceeList()}.
-     *
-     * @hide
+     * Technology Type for {@link #getActiveNfceeList()}.
      */
+    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q4_UPDATES)
+    public static final int NFCEE_TECH_A_ISO = 1 << 3;
+    /**
+     * Technology Type for {@link #getActiveNfceeList()}.
+     */
+    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q4_UPDATES)
+    public static final int NFCEE_TECH_A_MIFARE = 1 << 4;
+
+    /**
+     * Nfc technology flags for {@link #getActiveNfceeList()}.
+     */
+    @Hide
     @IntDef(flag = true, value = {
         NFCEE_TECH_NONE,
         NFCEE_TECH_A,
         NFCEE_TECH_B,
         NFCEE_TECH_F,
+        NFCEE_TECH_A_ISO,
+        NFCEE_TECH_A_MIFARE,
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface NfceeTechnology {}
@@ -206,11 +215,11 @@ public final class NfcOemExtension {
      * Event that Host Card Emulation is deactivated.
      */
     public static final int HCE_DEACTIVATE = 3;
+
     /**
      * Possible events from {@link Callback#onHceEventReceived}.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(value = {
             HCE_ACTIVATE,
             HCE_DATA_TRANSFERRED,
@@ -232,11 +241,12 @@ public final class NfcOemExtension {
      * @see #resumePolling()
      */
     public static final int POLLING_STATE_CHANGE_ALREADY_IN_REQUESTED_STATE = 2;
+
     /**
      * Possible status codes for {@link #pausePolling()} and
      * {@link #resumePolling()}.
-     * @hide
      */
+    @Hide
     @IntDef(value = {
             POLLING_STATE_CHANGE_SUCCEEDED,
             POLLING_STATE_CHANGE_ALREADY_IN_REQUESTED_STATE,
@@ -255,9 +265,8 @@ public final class NfcOemExtension {
 
     /**
      * Status codes passed to OEM extension callbacks.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(value = {
             STATUS_OK,
             STATUS_UNKNOWN_ERROR
@@ -280,8 +289,8 @@ public final class NfcOemExtension {
 
     /**
      * Status codes returned when calling {@link #forceRoutingTableCommit()}
-     * @hide
      */
+    @Hide
     @IntDef(prefix = "COMMIT_ROUTING_STATUS_", value = {
             COMMIT_ROUTING_STATUS_OK,
             COMMIT_ROUTING_STATUS_FAILED,
@@ -289,6 +298,8 @@ public final class NfcOemExtension {
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface CommitRoutingStatusCode {}
+
+
 
     /**
      * Interface for Oem extensions for NFC.
@@ -396,7 +407,6 @@ public final class NfcOemExtension {
          * the end of a routing change procedure.
          * @see #onRoutingChanged(Consumer<Boolean>)
          */
-        @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_OEM_EXTENSION_25Q4)
         default void onRoutingChangeCompleted() { }
 
         /**
@@ -458,6 +468,54 @@ public final class NfcOemExtension {
         void onEeUpdated();
 
         /**
+         * Notifies when an EE (Execution Environment) is selected by using AID.
+         *
+         * @param aid the AID selected
+         * @param eeName the name of the Execution Environment.
+         *               Ref: GSMA TS.26 - NFC Handset Requirements
+         *               TS26_NFC_REQ_069: For UICC, Secure Element Name SHALL be
+         *                                 SIM[smartcard slot]
+         *                                 (e.g. SIM/SIM1, SIM2… SIMn).
+         *               TS26_NFC_REQ_070: For embedded SE, Secure Element Name SHALL
+         *                                 be eSE[number]
+         *                                 (e.g. eSE/eSE1, eSE2, etc.).
+         */
+        @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q4_UPDATES)
+        default void onEeAidSelected(@NonNull byte[] aid, @NonNull String eeName) {}
+
+        /**
+         * Notifies when an EE (Execution Environment) is selected by using Protocol.
+         *
+         * @param protocol the protocol selected
+         * @param eeName the name of the Execution Environment.
+         *               Ref: GSMA TS.26 - NFC Handset Requirements
+         *               TS26_NFC_REQ_069: For UICC, Secure Element Name SHALL be
+         *                                 SIM[smartcard slot]
+         *                                 (e.g. SIM/SIM1, SIM2… SIMn).
+         *               TS26_NFC_REQ_070: For embedded SE, Secure Element Name SHALL
+         *                                 be eSE[number]
+         *                                 (e.g. eSE/eSE1, eSE2, etc.).
+         */
+        @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q4_UPDATES)
+        default void onEeProtocolSelected(@ProtocolValue int protocol, @NonNull String eeName) {}
+
+        /**
+         * Notifies when an EE (Execution Environment) is selected by using Technology.
+         *
+         * @param tech the technology selected
+         * @param eeName the name of the Execution Environment.
+         *               Ref: GSMA TS.26 - NFC Handset Requirements
+         *               TS26_NFC_REQ_069: For UICC, Secure Element Name SHALL be
+         *                                 SIM[smartcard slot]
+         *                                 (e.g. SIM/SIM1, SIM2… SIMn).
+         *               TS26_NFC_REQ_070: For embedded SE, Secure Element Name SHALL
+         *                                 be eSE[number]
+         *                                 (e.g. eSE/eSE1, eSE2, etc.).
+         */
+        @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q4_UPDATES)
+        default void onEeTechSelected(@TechnologyValue int tech, @NonNull String eeName) {}
+
+        /**
          * Gets the intent to find the OEM package in the OEM App market. If the consumer returns
          * {@code null} or a timeout occurs, the intent from the first available package will be
          * used instead.
@@ -512,6 +570,40 @@ public final class NfcOemExtension {
         void onLaunchHceTapAgainDialog(@NonNull ApduServiceInfo service, @NonNull String category);
 
         /**
+         * Callback to indicate the tech list chooser activity should be launched.
+         * OEMs can launch the Activity based on their requirement.
+         *
+         * @param intent the intent containing the tech list chooser details
+         */
+        @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q4_UPDATES)
+        default void onLaunchTechListChooserActivity(@NonNull Intent intent) {
+            throw new UnsupportedOperationException();
+        }
+
+        /**
+         * Callback to indicate the confirm connect to wifi network activity should be launched.
+         * OEMs can launch the Activity based on their requirement.
+         *
+         * @param intent the intent containing the wifi connection details
+         */
+        @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q4_UPDATES)
+        default void onLaunchConfirmConnectToWifiNetworkActivity(@NonNull Intent intent) {
+            throw new UnsupportedOperationException();
+        }
+
+        /**
+         * Callback to indicate the confirm connect activity should be launched.
+         * OEMs can launch the Activity based on their requirement.
+         *
+         * @param intent the intent containing the bluetooth connection details
+         */
+        @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q4_UPDATES)
+        default void onLaunchConfirmConnectActivity(@NonNull Intent intent) {
+            throw new UnsupportedOperationException();
+        }
+
+
+        /**
          * Callback to indicate that routing table is full and the OEM can optionally launch a
          * dialog to request the user to remove some Card Emulation apps from the device to free
          * routing table space.
@@ -548,7 +640,7 @@ public final class NfcOemExtension {
         mOemNfcExtensionCallback = new NfcOemExtensionCallback();
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public NfcOemExtensionCallback getOemNfcExtensionCallback() {
         return mOemNfcExtensionCallback;
@@ -567,7 +659,6 @@ public final class NfcOemExtension {
      * <p>Returns {@link T4tNdefNfcee}
      * <p>Does not cause any RF activity and does not block.
      * @return NFC Data Exchange Format (NDEF) NFC Execution Environment (NFCEE) object
-     * @hide
      */
     @SystemApi
     @NonNull
@@ -646,18 +737,21 @@ public final class NfcOemExtension {
                 Log.e(TAG, "Callback not registered");
                 throw new IllegalArgumentException();
             }
-            if (mCallbackMap.size() == 1) {
+            mCallbackMap.remove(callback);
+            if (mCallbackMap.isEmpty()) {
+                mIsRegistered = false;
+                final IBinder.DeathRecipient deathRecipient = mDeathRecipient;
+                mDeathRecipient = null;
                 NfcAdapter.callService(() -> {
                     NfcAdapter.sService.unregisterOemExtensionCallback(mOemNfcExtensionCallback);
-                    mIsRegistered = false;
-                    mCallbackMap.remove(callback);
-                    if (mDeathRecipient != null) {
-                        NfcAdapter.sService.asBinder().unlinkToDeath(mDeathRecipient, 0);
-                        mDeathRecipient = null;
+                    if (deathRecipient != null) {
+                        try {
+                            NfcAdapter.sService.asBinder().unlinkToDeath(deathRecipient, 0);
+                        } catch (NoSuchElementException e) {
+                            Log.e(TAG, "Failed to unlink death recipient", e);
+                        }
                     }
                 });
-            } else {
-                mCallbackMap.remove(callback);
             }
         }
     }
@@ -701,6 +795,8 @@ public final class NfcOemExtension {
      *          NFCEE_TECH_A == 0x1
      *          NFCEE_TECH_B == 0x2
      *          NFCEE_TECH_F == 0x4
+     *          NFCEE_TECH_A_ISO == 0x8
+     *          NFCEE_TECH_A_MIFARE == 0x10
      *         and keys can contain "eSE" and "SIM" with a number,
      *         in case of failure an empty map is returned.
      *         @see Reader#getName() for the list of possible NFCEE names.
@@ -729,7 +825,6 @@ public final class NfcOemExtension {
      *   FEATURE_NFC_OFF_HOST_CARD_EMULATION_UICC and FEATURE_NFC_OFF_HOST_CARD_EMULATION_ESE
      *   are unavailable </li>
      *   <li> if the feature is unavailable @see NfcAdapter#isNfcControllerAlwaysOnSupported() </li>
-     * @hide
      * @see NfcAdapter#setControllerAlwaysOn(boolean)
      */
     @SystemApi
@@ -842,6 +937,71 @@ public final class NfcOemExtension {
     }
 
     /**
+     * Sets NFC retail demo mode.
+     * <p>In retail demo mode, NFC tag polling and tag dispatch operate even when the device screen
+     * state is off or locked.
+     * <p>User restrictions such as
+     * {@link android.os.UserManager#DISALLOW_NEAR_FIELD_COMMUNICATION_RADIO}
+     * are still respected.
+     * @param enabled true to enable retail demo mode, false to disable.
+     */
+    @SystemApi
+    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_27Q2_UPDATES)
+    @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
+    public void setRetailDemoModeEnabled(boolean enabled) {
+        NfcAdapter.callService(() -> NfcAdapter.sService.setRetailDemoModeEnabled(enabled));
+    }
+
+    /**
+     * Returns whether NFC retail demo mode is enabled.
+     * @return true if retail demo mode is enabled, false otherwise.
+     */
+    @SystemApi
+    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_27Q2_UPDATES)
+    @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
+    public boolean isRetailDemoModeEnabled() {
+        return NfcAdapter.callServiceReturn(
+                () -> NfcAdapter.sService.isRetailDemoModeEnabled(), false);
+    }
+
+    /**
+     * Sets whether to block public APIs from overwriting reader mode when
+     * polling is disabled via {@link NfcAdapter#setReaderModePollingEnabled(boolean)}.
+     *
+     * <p>When set to {@code true}, third-party or public API calls (such as
+     * {@link NfcAdapter#enableReaderMode(
+     * android.app.Activity, NfcAdapter.ReaderCallback, int, android.os.Bundle)}
+     * or {@link NfcAdapter#setDiscoveryTechnology(android.app.Activity, int, int)}) will not be
+     * allowed to re-enable polling while reader mode polling is disabled.
+     * When set to {@code false}, public APIs may overwrite reader mode.
+     *
+     * @param blocked true to block public APIs from overwriting reader mode,
+     *                false otherwise.
+     */
+    @SystemApi
+    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_27Q2_UPDATES)
+    @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
+    public void setReaderModeOverwriteBlocked(boolean blocked) {
+        NfcAdapter.callService(
+                () -> NfcAdapter.sService.setReaderModeOverwriteBlocked(blocked));
+    }
+
+    /**
+     * Returns whether public APIs are blocked from overwriting reader mode when
+     * polling is disabled via {@link NfcAdapter#setReaderModePollingEnabled(boolean)}.
+     *
+     * @return true if public APIs are blocked from overwriting reader mode,
+     *         false otherwise.
+     */
+    @SystemApi
+    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_27Q2_UPDATES)
+    @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
+    public boolean isReaderModeOverwriteBlocked() {
+        return NfcAdapter.callServiceReturn(
+                () -> NfcAdapter.sService.isReaderModeOverwriteBlocked(), false);
+    }
+
+    /**
      * Get current routing status
      *
      * @return {@link RoutingStatus} indicating the default route, default ISO-DEP
@@ -863,11 +1023,8 @@ public final class NfcOemExtension {
      * Get current Rf discover configurations.
      *
      * @return List of {@link RfDiscoverConfig} representing current RF dicover configuration.
-     *
-     * @hide
      */
     @NonNull
-    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q2_UPDATES)
     @RequiresPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
     @SystemApi
     public List<RfDiscoverConfig> getRfDiscoverConfigurations() {
@@ -968,7 +1125,6 @@ public final class NfcOemExtension {
      * @see #overwriteRoutingTable(int protocol, int technology, int emptyAid, int systemCode)
      */
     @RequiresPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
-    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_OEM_EXTENSION_25Q4)
     public void overwriteRoutingTable(
             @CardEmulation.ProtocolAndTechnologyRoute int protocol,
             @CardEmulation.ProtocolAndTechnologyRoute int technologyAB,
@@ -1052,26 +1208,23 @@ public final class NfcOemExtension {
      * Status code returned when emulateNfcTechnologyATag request succeeded.
      * @see #emulateNfcTechnologyATag(boolean, byte, byte, byte, byte[], byte, byte[])
      */
-    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_OEM_EXTENSION_25Q4)
     public static final int EMULATE_NFC_A_TAG_STATUS_OK = 0;
     /**
      * Status code returned when emulateNfcTechnologyATag request failed due to NFC is not enabled.
      * @see #emulateNfcTechnologyATag(boolean, byte, byte, byte, byte[], byte, byte[])
      */
-    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_OEM_EXTENSION_25Q4)
     public static final int EMULATE_NFC_A_TAG_STATUS_FAILED_NFC_NOT_ENABLED = 1;
     /**
      * Status code returned when switching NFC route setting failed.
      * @see #emulateNfcTechnologyATag(boolean, byte, byte, byte, byte[], byte, byte[])
      */
-    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_OEM_EXTENSION_25Q4)
     public static final int EMULATE_NFC_A_TAG_STATUS_FAILED_INTERNAL = 2;
 
     /**
      * Status codes returned when calling {@link #emulateNfcTechnologyATag(boolean, byte,
      * byte, byte, byte[], byte, byte[])}
-     * @hide
      */
+    @Hide
     @IntDef(prefix = "EMULATE_NFC_A_TAG_STATUS_", value = {
             EMULATE_NFC_A_TAG_STATUS_OK,
             EMULATE_NFC_A_TAG_STATUS_FAILED_NFC_NOT_ENABLED,
@@ -1103,7 +1256,6 @@ public final class NfcOemExtension {
      */
     @EmulateNfcATagStatusCode
     @RequiresPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
-    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_OEM_EXTENSION_25Q4)
     @SuppressLint("NoByteOrShort")
     public int emulateNfcTechnologyATag(boolean enable, byte bitFrameSdd, byte platformConfig,
             byte selInfo, @NonNull byte[] nfcid1, byte rats, @Nullable byte[] histBytes) {
@@ -1115,7 +1267,7 @@ public final class NfcOemExtension {
         return rslt;
     }
 
-    /** @hide */
+    @Hide
     public final class NfcOemExtensionCallback extends INfcOemExtensionCallback.Stub {
 
         @Override
@@ -1156,6 +1308,26 @@ public final class NfcOemExtension {
         public void onEeUpdated() throws RemoteException {
             mCallbackMap.forEach((cb, ex) ->
                     handleVoidCallback(null, (Object input) -> cb.onEeUpdated(), ex));
+        }
+
+        @Override
+        public void onEeAidSelected(byte[] aid, String eeName) throws RemoteException {
+            mCallbackMap.forEach((cb, ex) ->
+                    handleVoid2ArgCallback(aid, eeName, cb::onEeAidSelected, ex));
+        }
+
+        @Override
+        public void onEeProtocolSelected(@ProtocolValue int protocol, String eeName)
+                throws RemoteException {
+            mCallbackMap.forEach((cb, ex) ->
+                    handleVoid2ArgCallback(protocol, eeName, cb::onEeProtocolSelected, ex));
+        }
+
+        @Override
+        public void onEeTechSelected(@TechnologyValue int tech, String eeName)
+                throws RemoteException {
+            mCallbackMap.forEach((cb, ex) ->
+                    handleVoid2ArgCallback(tech, eeName, cb::onEeTechSelected, ex));
         }
 
         @Override
@@ -1319,6 +1491,89 @@ public final class NfcOemExtension {
                 // This allows the NFC stack to default to the AOSP implementation of the
                 // HCE tap again activity.
                 throw new RemoteException(exception.getMessage());
+            }
+        }
+
+        private boolean isMethodOverridden(Callback callback, String methodName,
+                Class<?>... paramTypes) {
+            try {
+                return !callback.getClass().getMethod(methodName, paramTypes)
+                        .getDeclaringClass().equals(Callback.class);
+            } catch (NoSuchMethodException e) {
+                return false;
+            }
+        }
+
+        @Override
+        public void onLaunchTechListChooserActivity(Intent intent) throws RemoteException {
+            boolean handled = false;
+            synchronized (mLock) {
+                for (Map.Entry<Callback, Executor> entry : mCallbackMap.entrySet()) {
+                    Callback cb = entry.getKey();
+                    Executor ex = entry.getValue();
+                    if (isMethodOverridden(cb, "onLaunchTechListChooserActivity", Intent.class)) {
+                        handled = true;
+                        final long identity = Binder.clearCallingIdentity();
+                        try {
+                            ex.execute(() -> cb.onLaunchTechListChooserActivity(intent));
+                        } finally {
+                            Binder.restoreCallingIdentity(identity);
+                        }
+                    }
+                }
+            }
+            if (!handled) {
+                throw new RemoteException("onLaunchTechListChooserActivity not implemented");
+            }
+        }
+
+        @Override
+        public void onLaunchConfirmConnectToWifiNetworkActivity(Intent intent)
+                throws RemoteException {
+            boolean handled = false;
+            synchronized (mLock) {
+                for (Map.Entry<Callback, Executor> entry : mCallbackMap.entrySet()) {
+                    Callback cb = entry.getKey();
+                    Executor ex = entry.getValue();
+                    if (isMethodOverridden(cb, "onLaunchConfirmConnectToWifiNetworkActivity",
+                            Intent.class)) {
+                        handled = true;
+                        final long identity = Binder.clearCallingIdentity();
+                        try {
+                            ex.execute(() ->
+                                    cb.onLaunchConfirmConnectToWifiNetworkActivity(intent));
+                        } finally {
+                            Binder.restoreCallingIdentity(identity);
+                        }
+                    }
+                }
+            }
+            if (!handled) {
+                throw new RemoteException(
+                        "onLaunchConfirmConnectToWifiNetworkActivity not implemented");
+            }
+        }
+
+        @Override
+        public void onLaunchConfirmConnectActivity(Intent intent) throws RemoteException {
+            boolean handled = false;
+            synchronized (mLock) {
+                for (Map.Entry<Callback, Executor> entry : mCallbackMap.entrySet()) {
+                    Callback cb = entry.getKey();
+                    Executor ex = entry.getValue();
+                    if (isMethodOverridden(cb, "onLaunchConfirmConnectActivity", Intent.class)) {
+                        handled = true;
+                        final long identity = Binder.clearCallingIdentity();
+                        try {
+                            ex.execute(() -> cb.onLaunchConfirmConnectActivity(intent));
+                        } finally {
+                            Binder.restoreCallingIdentity(identity);
+                        }
+                    }
+                }
+            }
+            if (!handled) {
+                throw new RemoteException("onLaunchConfirmConnectActivity not implemented");
             }
         }
 

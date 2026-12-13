@@ -36,6 +36,7 @@ public class LargeNumAidsEmulatorActivity extends BaseEmulatorActivity {
         super.onResume();
         mCardEmulation.setPreferredService(this, LargeNumAidsService.COMPONENT);
     }
+
     @Override
     public void onApduSequenceComplete(ComponentName component, long duration) {
         if (component.equals(LargeNumAidsService.COMPONENT)) {
@@ -46,16 +47,14 @@ public class LargeNumAidsEmulatorActivity extends BaseEmulatorActivity {
     @Override
     protected void onServicesSetup() {
         ArrayList<String> aids = new ArrayList<String>();
-        for (int i = 0; i < 256; i++) {
+        for (int i = 0; i < 50; i++) {
             aids.add(
                     HceUtils.LARGE_NUM_AIDS_PREFIX
                             + String.format("%02X", i)
                             + HceUtils.LARGE_NUM_AIDS_POSTFIX);
         }
         mCardEmulation.registerAidsForService(
-                LargeNumAidsService.COMPONENT,
-                CardEmulation.CATEGORY_OTHER,
-                aids);
+                LargeNumAidsService.COMPONENT, CardEmulation.CATEGORY_OTHER, aids);
     }
 
     @Override

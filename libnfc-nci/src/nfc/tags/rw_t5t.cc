@@ -91,8 +91,14 @@ void rw_t5t_sm_detect_ndef(NFC_HDR* p_resp) {
   switch (p_i93->sub_state) {
     case RW_I93_SUBSTATE_WAIT_CC_EXT:
 
-      /* assume block size is 4 */
-      STREAM_TO_ARRAY(cc, p, 4);
+      if (length < RW_I93_CC_SIZE) {
+        android_errorWriteLog(0x534e4554, "508389513");
+        rw_i93_handle_error(NFC_STATUS_FAILED);
+        return;
+      }
+
+      /* assume block size is RW_I93_CC_SIZE(4) */
+      STREAM_TO_ARRAY(cc, p, RW_I93_CC_SIZE);
 
       status = NFC_STATUS_FAILED;
 
@@ -112,6 +118,11 @@ void rw_t5t_sm_detect_ndef(NFC_HDR* p_resp) {
       /* CC is 8-byte, MLEN is defined by bytes 6 & 7 */
       t5t_area_len = cc[3] + (cc[2] << 8);
       t5t_area_len <<= 3;
+      if (t5t_area_len == 0) {
+        LOG(ERROR) << StringPrintf("%s: T5T Area size is zero", __func__);
+        rw_i93_handle_error(NFC_STATUS_FAILED);
+        break;
+      }
       p_i93->max_ndef_length = t5t_area_len;
 
       p_i93->t5t_area_last_offset = t5t_area_len + 8 - 1;
@@ -279,6 +290,12 @@ void rw_t5t_sm_detect_ndef(NFC_HDR* p_resp) {
             memcpy(p_i93->gre_cc_content, cc, 4);
           }
 
+          if (t5t_area_len == 0) {
+            LOG(ERROR) << StringPrintf("%s: T5T Area size is zero", __func__);
+            rw_i93_handle_error(NFC_STATUS_FAILED);
+            break;
+          }
+
           p_i93->num_block = t5t_area_len / p_i93->block_size;
 
           p_i93->max_ndef_length = t5t_area_len;
@@ -421,6 +438,12 @@ void rw_t5t_sm_detect_ndef(NFC_HDR* p_resp) {
       /* found NDEF TLV and read length field */
       if ((p_i93->tlv_type == I93_ICODE_TLV_TYPE_NDEF) &&
           (p_i93->tlv_detect_state == RW_I93_TLV_DETECT_STATE_VALUE)) {
+        if (p_i93->t5t_area_last_offset <= p_i93->ndef_tlv_start_offset) {
+          LOG(ERROR) << StringPrintf("%s: p_i93 last offset underflow",
+                                     __func__);
+          rw_i93_handle_error(NFC_STATUS_FAILED);
+          break;
+        }
         p_i93->ndef_length = p_i93->tlv_length;
 
         rw_data.ndef.status = NFC_STATUS_OK;

@@ -19,6 +19,7 @@ package android.nfc.cardemulation;
 import android.Manifest;
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -191,7 +192,6 @@ public final class CardEmulation {
      * Route to T4T NDEF-NCEE emulation.
      * @see android.nfc.T4tNdefNfcee
      */
-    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_OEM_EXTENSION_25Q4)
     public static final int PROTOCOL_AND_TECHNOLOGY_ROUTE_NDEF_NFCEE = 4;
     /**
      * Route unset.
@@ -202,52 +202,42 @@ public final class CardEmulation {
     /**
      * Status code returned when {@link #setServiceEnabledForCategoryOther(ComponentName, boolean)}
      * succeeded.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_NFC_SET_SERVICE_ENABLED_FOR_CATEGORY_OTHER)
     public static final int SET_SERVICE_ENABLED_STATUS_OK = 0;
 
     /**
      * Status code returned when {@link #setServiceEnabledForCategoryOther(ComponentName, boolean)}
      * failed due to the unsupported feature.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_NFC_SET_SERVICE_ENABLED_FOR_CATEGORY_OTHER)
     public static final int SET_SERVICE_ENABLED_STATUS_FAILURE_FEATURE_UNSUPPORTED = 1;
 
     /**
      * Status code returned when {@link #setServiceEnabledForCategoryOther(ComponentName, boolean)}
      * failed due to the invalid service.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_NFC_SET_SERVICE_ENABLED_FOR_CATEGORY_OTHER)
     public static final int SET_SERVICE_ENABLED_STATUS_FAILURE_INVALID_SERVICE = 2;
 
     /**
      * Status code returned when {@link #setServiceEnabledForCategoryOther(ComponentName, boolean)}
      * failed due to the service is already set to the requested status.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_NFC_SET_SERVICE_ENABLED_FOR_CATEGORY_OTHER)
     public static final int SET_SERVICE_ENABLED_STATUS_FAILURE_ALREADY_SET = 3;
 
     /**
      * Status code returned when {@link #setServiceEnabledForCategoryOther(ComponentName, boolean)}
      * failed due to unknown error.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_NFC_SET_SERVICE_ENABLED_FOR_CATEGORY_OTHER)
     public static final int SET_SERVICE_ENABLED_STATUS_FAILURE_UNKNOWN_ERROR = 4;
 
     /**
      * Status code returned by {@link #setServiceEnabledForCategoryOther(ComponentName, boolean)}
-     * @hide
      */
+    @Hide
     @IntDef(prefix = "SET_SERVICE_ENABLED_STATUS_", value = {
             SET_SERVICE_ENABLED_STATUS_OK,
             SET_SERVICE_ENABLED_STATUS_FAILURE_FEATURE_UNSUPPORTED,
@@ -591,7 +581,6 @@ public final class CardEmulation {
      * @see #registerPollingLoopFilterForService(ComponentName, String, boolean)
      */
     @NonNull
-    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_GET_POLLING_LOOP_FILTERS)
     public List<String> getPollingLoopFiltersForService(@NonNull ComponentName service) {
         return callServiceReturn(() ->
                         sService.getPollingLoopFiltersForService(
@@ -676,7 +665,6 @@ public final class CardEmulation {
      * @see #registerPollingLoopPatternFilterForService(ComponentName, String, boolean)
      */
     @NonNull
-    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_GET_POLLING_LOOP_FILTERS)
     public List<String> getPollingLoopPatternFiltersForService(@NonNull ComponentName service) {
         return callServiceReturn(() ->
                         sService.getPollingLoopPatternFiltersForService(
@@ -980,9 +968,7 @@ public final class CardEmulation {
         return (serviceInfo != null ? serviceInfo.getDescription() : null);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public boolean setDefaultServiceForCategory(ComponentName service, String category) {
         return callServiceReturn(() ->
                 sService.setDefaultServiceForCategory(
@@ -997,10 +983,8 @@ public final class CardEmulation {
      *
      * @param service The component name of the service to be used.
      * @return true if the default was successfully set.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q2_UPDATES)
     @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
     public boolean setDefaultForNextTap(@NonNull ComponentName service) {
         return callServiceReturn(() ->
@@ -1017,19 +1001,15 @@ public final class CardEmulation {
      * @param userId The user id of the user context.
      * @param service The component name of the service to be used.
      * @return true if the default was successfully set.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(com.android.nfc.module.flags.Flags.FLAG_NFCSTACK_26Q2_UPDATES)
     @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
     public boolean setDefaultForNextTap(@UserIdInt int userId, @NonNull ComponentName service) {
         return callServiceReturn(() ->
                 sService.setDefaultForNextTap(userId, service), false);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public List<ApduServiceInfo> getServices(String category) {
         return callServiceReturn(() ->
                 sService.getServices(
@@ -1041,7 +1021,6 @@ public final class CardEmulation {
      *
      * @param category Category string, one of {@link #CATEGORY_PAYMENT} or {@link #CATEGORY_OTHER}
      * @param userId the user handle of the user whose information is being requested.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_ENABLE_NFC_MAINLINE)
@@ -1054,9 +1033,8 @@ public final class CardEmulation {
     /**
      * Tests the validity of the polling loop filter.
      * @param pollingLoopFilter The polling loop filter to test.
-     *
-     * @hide
      */
+    @Hide
     public static @NonNull String validatePollingLoopFilter(@NonNull String pollingLoopFilter) {
         // Verify hex characters
         byte[] plfBytes = HexFormat.of().parseHex(pollingLoopFilter);
@@ -1070,9 +1048,8 @@ public final class CardEmulation {
     /**
      * Tests the validity of the polling loop pattern filter.
      * @param pollingLoopPatternFilter The polling loop filter to test.
-     *
-     * @hide
      */
+    @Hide
     public static @NonNull String validatePollingLoopPatternFilter(
         @NonNull String pollingLoopPatternFilter) {
         // Verify hex characters
@@ -1093,9 +1070,8 @@ public final class CardEmulation {
      * <li>Additinally we allow an (#) at symbol at the end, to indicate
      *     a subset
      * </ul>
-     *
-     * @hide
      */
+    @Hide
     public static boolean isValidAid(String aid) {
         if (aid == null)
             return false;
@@ -1128,11 +1104,8 @@ public final class CardEmulation {
      * @param service The ComponentName of the service
      * @param status  true to enable, false to disable
      * @return status code defined in {@link SetServiceEnabledStatusCode}
-     *
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_NFC_SET_SERVICE_ENABLED_FOR_CATEGORY_OTHER)
     @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
     @SetServiceEnabledStatusCode
     public int setServiceEnabledForCategoryOther(@NonNull ComponentName service,
@@ -1149,8 +1122,8 @@ public final class CardEmulation {
      * @param userId User id
      * @param status  true to enable, false to disable
      * @return status code defined in {@link SetServiceEnabledStatusCode}
-     * @hide
      */
+    @Hide
     @SetServiceEnabledStatusCode
     public int setServiceEnabledForCategoryOther(@NonNull ComponentName service,
             @UserIdInt int userId, boolean status) {
@@ -1159,7 +1132,7 @@ public final class CardEmulation {
                         service, status), SET_SERVICE_ENABLED_STATUS_FAILURE_UNKNOWN_ERROR);
     }
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "PROTOCOL_AND_TECHNOLOGY_ROUTE_",
             value = {
                     PROTOCOL_AND_TECHNOLOGY_ROUTE_DH,
@@ -1209,7 +1182,6 @@ public final class CardEmulation {
      * foreground.
      * <p>
      * This is a high risk API and only included to support mainline effort
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
@@ -1247,8 +1219,6 @@ public final class CardEmulation {
      *
      * @param activity The Activity that requested NFC controller routing table to be changed.
      * @throws IllegalArgumentException if the caller is not in the foreground.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
@@ -1267,54 +1237,43 @@ public final class CardEmulation {
      *
      * @return true if the device supports EUICC for off host card emulation, false otherwise.
      */
-    @FlaggedApi(android.nfc.Flags.FLAG_ENABLE_CARD_EMULATION_EUICC)
     public boolean isEuiccSupported() {
         return callServiceReturn(() -> sService.isEuiccSupported(), false);
     }
 
     /**
      * Setting the default subscription ID succeeded.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(android.nfc.Flags.FLAG_ENABLE_CARD_EMULATION_EUICC)
     public static final int SET_SUBSCRIPTION_ID_STATUS_SUCCESS = 0;
 
     /**
      * Setting the default subscription ID failed because the subscription ID is invalid.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(android.nfc.Flags.FLAG_ENABLE_CARD_EMULATION_EUICC)
     public static final int SET_SUBSCRIPTION_ID_STATUS_FAILED_INVALID_SUBSCRIPTION_ID = 1;
 
     /**
      * Setting the default subscription ID failed because there was an internal error processing
      * the request. For ex: NFC service died in the middle of handling the API.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(android.nfc.Flags.FLAG_ENABLE_CARD_EMULATION_EUICC)
     public static final int SET_SUBSCRIPTION_ID_STATUS_FAILED_INTERNAL_ERROR = 2;
 
     /**
      * Setting the default subscription ID failed because this feature is not supported on the
      * device.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(android.nfc.Flags.FLAG_ENABLE_CARD_EMULATION_EUICC)
     public static final int SET_SUBSCRIPTION_ID_STATUS_FAILED_NOT_SUPPORTED = 3;
 
     /**
      * Setting the default subscription ID failed because of unknown error.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_ENABLE_CARD_EMULATION_EUICC)
     public static final int SET_SUBSCRIPTION_ID_STATUS_UNKNOWN = -1;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "SET_SUBSCRIPTION_ID_STATUS_",
             value = {
                     SET_SUBSCRIPTION_ID_STATUS_SUCCESS,
@@ -1338,12 +1297,10 @@ public final class CardEmulation {
      *
      * @throws UnsupportedOperationException If the device does not have
      * {@link PackageManager#FEATURE_TELEPHONY_SUBSCRIPTION}.
-     * @hide
      */
     @SystemApi
     @RequiresFeature(PackageManager.FEATURE_TELEPHONY_SUBSCRIPTION)
     @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
-    @FlaggedApi(android.nfc.Flags.FLAG_ENABLE_CARD_EMULATION_EUICC)
     public @SetSubscriptionIdStatus int setDefaultNfcSubscriptionId(int subscriptionId) {
         return callServiceReturn(() ->
                         sService.setDefaultNfcSubscriptionId(
@@ -1366,7 +1323,6 @@ public final class CardEmulation {
      * {@link PackageManager#FEATURE_TELEPHONY_SUBSCRIPTION}.
      */
     @RequiresFeature(PackageManager.FEATURE_TELEPHONY_SUBSCRIPTION)
-    @FlaggedApi(android.nfc.Flags.FLAG_ENABLE_CARD_EMULATION_EUICC)
     public int getDefaultNfcSubscriptionId() {
         return callServiceReturn(() ->
                 sService.getDefaultNfcSubscriptionId(mContext.getPackageName()),
@@ -1378,8 +1334,6 @@ public final class CardEmulation {
      *
      * @param context A context
      * @return A ComponentName for the setting value, or null.
-     *
-     * @hide
      */
     @SystemApi
     @UserHandleAware
@@ -1399,11 +1353,12 @@ public final class CardEmulation {
         return ComponentName.unflattenFromString(defaultPaymentComponent);
     }
 
-    /** @hide */
+    @Hide
     interface ServiceCall {
         void call() throws RemoteException;
     }
-    /** @hide */
+
+    @Hide
     public static void callService(ServiceCall call) {
         try {
             if (sService == null) {
@@ -1422,11 +1377,13 @@ public final class CardEmulation {
             }
         }
     }
-    /** @hide */
+
+    @Hide
     interface ServiceCallReturn<T> {
         T call() throws RemoteException;
     }
-    /** @hide */
+
+    @Hide
     public static <T> T callServiceReturn(ServiceCallReturn<T> call, T defaultReturn) {
         try {
             if (sService == null) {
@@ -1448,7 +1405,7 @@ public final class CardEmulation {
         return defaultReturn;
     }
 
-    /** @hide */
+    @Hide
     public static String routeIntToString(@ProtocolAndTechnologyRoute int route) {
         return switch (route) {
             case PROTOCOL_AND_TECHNOLOGY_ROUTE_DH -> "DH";
@@ -1484,7 +1441,7 @@ public final class CardEmulation {
     @FlaggedApi(android.nfc.Flags.FLAG_NFC_EVENT_LISTENER)
     public static final int NFC_INTERNAL_ERROR_COMMAND_TIMEOUT = 3;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @FlaggedApi(android.nfc.Flags.FLAG_NFC_EVENT_LISTENER)
     @IntDef(prefix = "NFC_INTERNAL_ERROR_", value = {
@@ -1530,8 +1487,8 @@ public final class CardEmulation {
          *
          * @param exitFrame The polling frame that caused the firmware to exit observe mode. Null
          *                  when we were unable to parse the exit frame from the NFCC.
-         * @hide
          */
+        @Hide
         @FlaggedApi(android.nfc.Flags.FLAG_NFC_EVENT_LISTENER)
         default void onObserveModeDisabledInFirmware(@Nullable PollingFrame exitFrame) {}
 
@@ -1679,9 +1636,6 @@ public final class CardEmulation {
                 }
 
                 public void onOffHostAidSelected(String aid, String eeName) {
-                    if (!com.android.nfc.module.flags.Flags.eventListenerOffhostAidSelected()) {
-                        return;
-                    }
                     callListeners(listener -> listener.onOffHostAidSelected(aid, eeName));
                 }
 

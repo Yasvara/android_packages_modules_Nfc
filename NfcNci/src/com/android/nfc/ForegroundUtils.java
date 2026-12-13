@@ -46,8 +46,8 @@ public class ForegroundUtils implements ActivityManager.OnUidImportanceListener 
     public ForegroundUtils(ActivityManager am) {
         mActivityManager = am;
         try {
-            mActivityManager.addOnUidImportanceListener(this,
-                    ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND);
+            mActivityManager.addOnUidImportanceListener(
+                    this, ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND);
         } catch (Exception e) {
             // Should not happen!
             Log.e(TAG, "ForegroundUtils: could not register UidImportanceListener");
@@ -72,21 +72,22 @@ public class ForegroundUtils implements ActivityManager.OnUidImportanceListener 
     }
 
     /**
-     * Checks whether the specified UID has any activities running in the foreground,
-     * and if it does, registers a callback for when that UID no longer has any foreground
-     * activities. This is done atomically, so callers can be ensured that they will
-     * get a callback if this method returns true.
+     * Checks whether the specified UID has any activities running in the foreground, and if it
+     * does, registers a callback for when that UID no longer has any foreground activities. This is
+     * done atomically, so callers can be ensured that they will get a callback if this method
+     * returns true.
      *
      * @param callback Callback to be called
      * @param uid The UID to be checked
-     * @return true when the UID has an Activity in the foreground and the callback
-     * , false otherwise
+     * @return true when the UID has an Activity in the foreground and the callback , false
+     *     otherwise
      */
     public boolean registerUidToBackgroundCallback(Callback callback, int uid) {
         synchronized (mLock) {
             if (!isInForegroundLocked(uid)) {
                 return false;
             }
+            mForegroundUids.put(uid, true);
             // This uid is in the foreground; register callback for when it moves
             // into the background.
             List<Callback> callbacks = mBackgroundCallbacks.get(uid, new ArrayList<Callback>());
@@ -107,8 +108,7 @@ public class ForegroundUtils implements ActivityManager.OnUidImportanceListener 
     }
 
     /**
-     * @return a list of UIDs currently in the foreground, or an empty list
-     *         if none are found.
+     * @return a list of UIDs currently in the foreground, or an empty list if none are found.
      */
     public List<Integer> getForegroundUids() {
         ArrayList<Integer> uids = null;
@@ -124,8 +124,8 @@ public class ForegroundUtils implements ActivityManager.OnUidImportanceListener 
     }
 
     private boolean isInForegroundLocked(int uid) {
-        if (mForegroundUids.get(uid)) {
-            return true;
+        if (mForegroundUids.indexOfKey(uid) >= 0) {
+            return mForegroundUids.get(uid);
         }
         if (DBG) Log.d(TAG, "isInForegroundLocked: Checking UID:" + Integer.toString(uid));
         // If the onForegroundActivitiesChanged() has not yet been called,
@@ -147,7 +147,11 @@ public class ForegroundUtils implements ActivityManager.OnUidImportanceListener 
         // Release lock for callbacks
         if (pendingCallbacks != null) {
             for (Callback callback : pendingCallbacks) {
-                callback.onUidToBackground(uid);
+                try {
+                    callback.onUidToBackground(uid);
+                } catch (RuntimeException e) {
+                    Log.e(TAG, "Exception in onUidToBackground", e);
+                }
             }
         }
     }
@@ -155,16 +159,18 @@ public class ForegroundUtils implements ActivityManager.OnUidImportanceListener 
     @Override
     public void onUidImportance(int uid, int importance) {
         boolean uidToBackground = false;
+        boolean isGone = false;
         synchronized (mLock) {
             if (importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_GONE) {
+                if (mForegroundUids.get(uid)) {
+                    uidToBackground = true;
+                }
                 mForegroundUids.delete(uid);
-                mBackgroundCallbacks.remove(uid);
+                isGone = true;
                 if (VDBG) {
                     Log.d(TAG, "onUidImportance: UID: " + Integer.toString(uid) + " deleted");
                 }
-                return;
-            }
-            if (importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
+            } else if (importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
                 mForegroundUids.put(uid, true);
             } else {
                 if (mForegroundUids.get(uid)) {
@@ -176,16 +182,27 @@ public class ForegroundUtils implements ActivityManager.OnUidImportanceListener 
         if (uidToBackground) {
             handleUidToBackground(uid);
         }
+        if (isGone) {
+            synchronized (mLock) {
+                mBackgroundCallbacks.remove(uid);
+            }
+            return;
+        }
         if (VDBG) {
             Log.d(TAG, "onUidImportance: Foreground UID status");
             synchronized (mLock) {
                 for (int j = 0; j < mForegroundUids.size(); j++) {
-                    Log.d(TAG, "onUidImportance: UID: " + Integer.toString(mForegroundUids.keyAt(j))
-                            + " is in foreground: " + Boolean.toString(mForegroundUids.valueAt(j)));
+                    Log.d(
+                            TAG,
+                            "onUidImportance: UID: "
+                                    + Integer.toString(mForegroundUids.keyAt(j))
+                                    + " is in foreground: "
+                                    + Boolean.toString(mForegroundUids.valueAt(j)));
                 }
             }
         }
     }
+
     @VisibleForTesting
     public SparseArray<List<Callback>> getBackgroundCallbacks() {
         synchronized (mLock) {

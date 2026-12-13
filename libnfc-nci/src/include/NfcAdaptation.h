@@ -90,10 +90,9 @@ class NfcAdaptation {
  public:
   virtual ~NfcAdaptation();
   void Initialize();
-  void Finalize();
   void FactoryReset();
   void DeviceShutdown();
-  static NfcAdaptation& GetInstance();
+  static std::shared_ptr<NfcAdaptation> GetInstance();
   tHAL_NFC_ENTRY* GetHalEntryFuncs();
   bool DownloadFirmware();
   void GetVendorConfigs(std::map<std::string, ConfigValue>& configMap);
@@ -101,9 +100,11 @@ class NfcAdaptation {
 
  private:
   NfcAdaptation();
+  void Finalize();
   void signal();
-  static NfcAdaptation* mpInstance;
-  static ThreadMutex sLock;
+  bool mInitialized = false;
+  static std::weak_ptr<NfcAdaptation> mpInstance;
+  static ThreadMutex& GetLock();
   ThreadCondVar mCondVar;
   tHAL_NFC_ENTRY mHalEntryFuncs;  // function pointers for HAL entry points
   static android::sp<android::hardware::nfc::V1_0::INfc> mHal;

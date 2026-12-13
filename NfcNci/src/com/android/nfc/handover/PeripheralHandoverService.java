@@ -27,6 +27,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.nfc.INfcOemExtensionCallback;
 import android.nfc.NfcAdapter;
 import android.os.Bundle;
 import android.os.Handler;
@@ -34,7 +35,6 @@ import android.os.IBinder;
 import android.os.Message;
 import android.os.Messenger;
 import android.os.ParcelUuid;
-import android.os.Parcelable;
 import android.os.RemoteException;
 import android.text.TextUtils;
 import android.util.Log;
@@ -44,7 +44,8 @@ import androidx.annotation.VisibleForTesting;
 import java.util.Objects;
 import java.util.Set;
 
-public class PeripheralHandoverService extends Service implements BluetoothPeripheralHandover.Callback {
+public class PeripheralHandoverService extends Service
+        implements BluetoothPeripheralHandover.Callback {
     static final String TAG = "PeripheralHandoverService";
     static final boolean DBG = true;
 
@@ -96,15 +97,16 @@ public class PeripheralHandoverService extends Service implements BluetoothPerip
         }
     }
 
-    final BroadcastReceiver mBluetoothStatusReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            String action = intent.getAction();
-            if (action.equals(BluetoothAdapter.ACTION_STATE_CHANGED)) {
-                handleBluetoothStateChanged(intent);
-            }
-        }
-    };
+    final BroadcastReceiver mBluetoothStatusReceiver =
+            new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    String action = intent.getAction();
+                    if (action.equals(BluetoothAdapter.ACTION_STATE_CHANGED)) {
+                        handleBluetoothStateChanged(intent);
+                    }
+                }
+            };
 
     public PeripheralHandoverService() {
         mBluetoothAdapter = BluetoothAdapter.getDefaultAdapter();
@@ -127,7 +129,8 @@ public class PeripheralHandoverService extends Service implements BluetoothPerip
         }
 
         Bundle msgData = intent.getExtras();
-        BluetoothDevice device = msgData.getParcelable(EXTRA_PERIPHERAL_DEVICE);
+        BluetoothDevice device =
+                msgData.getParcelable(EXTRA_PERIPHERAL_DEVICE, BluetoothDevice.class);
         String name = msgData.getString(EXTRA_PERIPHERAL_NAME);
 
         synchronized (sLock) {
@@ -181,26 +184,40 @@ public class PeripheralHandoverService extends Service implements BluetoothPerip
             return false;
         }
 
-        mDevice = msgData.getParcelable(EXTRA_PERIPHERAL_DEVICE);
+        mDevice = msgData.getParcelable(EXTRA_PERIPHERAL_DEVICE, BluetoothDevice.class);
         mName = msgData.getString(EXTRA_PERIPHERAL_NAME);
         int transport = msgData.getInt(EXTRA_PERIPHERAL_TRANSPORT);
-        OobData oobData = msgData.getParcelable(EXTRA_PERIPHERAL_OOB_DATA);
-        Parcelable[] parcelables = msgData.getParcelableArray(EXTRA_PERIPHERAL_UUIDS);
-        BluetoothClass btClass = msgData.getParcelable(EXTRA_PERIPHERAL_CLASS);
+        OobData oobData = msgData.getParcelable(EXTRA_PERIPHERAL_OOB_DATA, OobData.class);
+        ParcelUuid[] parcelables =
+                msgData.getParcelableArray(EXTRA_PERIPHERAL_UUIDS, ParcelUuid.class);
+        BluetoothClass btClass =
+                msgData.getParcelable(EXTRA_PERIPHERAL_CLASS, BluetoothClass.class);
 
         ParcelUuid[] uuids = null;
         if (parcelables != null) {
             uuids = new ParcelUuid[parcelables.length];
             for (int i = 0; i < parcelables.length; i++) {
-                uuids[i] = (ParcelUuid)parcelables[i];
+                uuids[i] = parcelables[i];
             }
         }
 
-        mClient = msgData.getParcelable(EXTRA_CLIENT);
+        mClient = msgData.getParcelable(EXTRA_CLIENT, Messenger.class);
         mBluetoothEnabledByNfc = msgData.getBoolean(EXTRA_BT_ENABLED);
 
-        mBluetoothPeripheralHandover = new BluetoothPeripheralHandover(
-                this, mDevice, mName, transport, oobData, uuids, btClass, this);
+        IBinder binder = msgData.getBinder("oem_callback");
+        INfcOemExtensionCallback oemCallback = INfcOemExtensionCallback.Stub.asInterface(binder);
+
+        mBluetoothPeripheralHandover =
+                new BluetoothPeripheralHandover(
+                        this,
+                        mDevice,
+                        mName,
+                        transport,
+                        oobData,
+                        uuids,
+                        btClass,
+                        this,
+                        oemCallback);
 
         if (transport == BluetoothDevice.TRANSPORT_LE) {
             mHandler.sendMessageDelayed(
@@ -222,14 +239,13 @@ public class PeripheralHandoverService extends Service implements BluetoothPerip
     }
 
     private void handleBluetoothStateChanged(Intent intent) {
-        int state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE,
-                BluetoothAdapter.ERROR);
+        int state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR);
         if (state == BluetoothAdapter.STATE_OFF) {
             sendBroadcast(new Intent(ACTION_CANCEL_CONNECT));
         } else if (state == BluetoothAdapter.STATE_ON) {
             // If there is a pending device pairing, start it
-            if (mBluetoothPeripheralHandover != null &&
-                    !mBluetoothPeripheralHandover.hasStarted()) {
+            if (mBluetoothPeripheralHandover != null
+                    && !mBluetoothPeripheralHandover.hasStarted()) {
                 if (!mBluetoothPeripheralHandover.start()) {
                     onBluetoothPeripheralHandoverComplete(false);
                 }
@@ -272,7 +288,6 @@ public class PeripheralHandoverService extends Service implements BluetoothPerip
             }
         }
     }
-
 
     boolean enableBluetooth() {
         if (!mBluetoothAdapter.isEnabled()) {
@@ -338,9 +353,14 @@ public class PeripheralHandoverService extends Service implements BluetoothPerip
     }
 
     @VisibleForTesting
-    public PeripheralHandoverService(BluetoothAdapter bluetoothAdapter, NfcAdapter nfcAdapter,
-            BluetoothPeripheralHandover bluetoothPeripheralHandover, MessageHandler handler,
-            Messenger messenger, BluetoothDevice device, boolean bluetoothEnabledByNfc) {
+    public PeripheralHandoverService(
+            BluetoothAdapter bluetoothAdapter,
+            NfcAdapter nfcAdapter,
+            BluetoothPeripheralHandover bluetoothPeripheralHandover,
+            MessageHandler handler,
+            Messenger messenger,
+            BluetoothDevice device,
+            boolean bluetoothEnabledByNfc) {
         mBluetoothAdapter = bluetoothAdapter;
         mNfcAdapter = nfcAdapter;
         mBluetoothPeripheralHandover = bluetoothPeripheralHandover;

@@ -26,7 +26,6 @@
 
 #include "NfcAdaptation.h"
 
-
 using namespace ::std;
 using namespace ::android::base;
 
@@ -68,7 +67,7 @@ std::string findConfigPath() {
   if (!f_path.empty()) return f_path;
 
   // load default file if the desired file not found.
-	return searchConfigPath("libnfc-nci.conf");
+  return searchConfigPath("libnfc-nci.conf");
 }
 
 }  // namespace
@@ -79,9 +78,9 @@ void NfcConfig::loadConfig() {
   config_.updateNciCfg = false;
   config_.parseFromFile(config_path);
   /* Read vendor specific configs */
-  NfcAdaptation& theInstance = NfcAdaptation::GetInstance();
+  std::shared_ptr<NfcAdaptation> theInstance = NfcAdaptation::GetInstance();
   std::map<std::string, ConfigValue> configMap;
-  theInstance.GetVendorConfigs(configMap);
+  theInstance->GetVendorConfigs(configMap);
   struct stat file_stat;
   // libnfc-nci config overwrite required.
   if (stat(PATH_NCI_UPDATE_CONF, &file_stat) == 0) {
